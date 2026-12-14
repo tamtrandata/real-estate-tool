@@ -89,3 +89,9 @@ def test_listing_adjustments_cheap_bonus_and_missing_title_penalty(scored):
 def test_each_row_has_why_and_confidence(scored):
     assert scored.listings.why.str.len().gt(10).all()
     assert scored.listings.confidence.isin({"cao", "vừa", "thấp", "rất thấp"}).all()
+
+
+def test_thin_samples_are_pulled_toward_fifty():
+    conf = pd.Series(["cao", "vừa", "thấp", "rất thấp"])
+    assert score.shrink(pd.Series([80.0] * 4), conf).tolist() == [80.0, 77.0, 72.5, 65.0]
+    assert score.shrink(pd.Series([20.0, 20.0]), pd.Series(["cao", "rất thấp"])).tolist() == [20.0, 35.0]

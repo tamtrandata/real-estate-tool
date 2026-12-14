@@ -24,6 +24,12 @@ LEVELS = {  # mức địa lý từ nhỏ đến lớn; None = bỏ qua nếu th
 }
 LEVEL_LABEL = {"ward": "xã/phường", "district": "quận/huyện cũ", "province": "tỉnh"}
 LEVEL_CONFIDENCE = {"ward": "cao", "district": "vừa", "province": "thấp"}
+# Mẫu càng mỏng thì điểm trụ càng bị kéo về 50, để ô chỉ có 1-2 tin không nhảy lên đầu bảng.
+CONFIDENCE_SHRINK = {"cao": 1.0, "vừa": 0.9, "thấp": 0.75, "rất thấp": 0.5}
+
+
+def shrink(score: pd.Series, confidence: pd.Series) -> pd.Series:
+    return 50 + (score - 50) * confidence.map(CONFIDENCE_SHRINK)
 SALE_PPM2_RANGE = (1e6, 1e9)   # VND/m²: ngoài khoảng này coi là nhập sai
 RENT_PPM2_RANGE = (2e4, 2e6)   # VND/m²/tháng
 
@@ -177,6 +183,8 @@ def compute(listings: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame, today:
     cells["rental"] = np.where(cells["rent_estimate"], cells["p_demand"], rent_score)
     cells["confidence"] = [LEVEL_CONFIDENCE[lv] if ok else "rất thấp"
                            for lv, ok in zip(cells["level"], cells["enough"])]
+    cells["liquidity"] = shrink(cells["liquidity"], cells["confidence"])
+    cells["rental"] = shrink(cells["rental"], cells["confidence"])
     cells["why"] = cells.apply(_why, axis=1)
 
     L = sale.merge(
