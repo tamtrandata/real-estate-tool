@@ -60,7 +60,16 @@ def test_ad_without_ward_or_price_is_dropped():
     ("house", 4, "no"),           # "Không có sổ"
     ("house", 6, "no"),           # "Giấy tờ viết tay"
     ("land", 1, "yes"),
+    ("land", 5, "no"),            # "Sổ chung / công chứng vi bằng"
+    ("land", 6, "no"),            # "Giấy tờ viết tay"
     ("house", None, "unknown"),
 ])
 def test_legal_codes_follow_chotot_labels(ptype, code, expected):
     assert legal_status(ptype, code) == expected
+
+
+def test_old_district_includes_old_province_so_same_named_districts_stay_apart():
+    ad = json.loads((FIX / "sale_house.json").read_text())["ads"][0]
+    a = normalize_chotot({**ad, "area_name": "Huyện Châu Thành", "region_name": "Tỉnh Tiền Giang"}, "sale")
+    b = normalize_chotot({**ad, "area_name": "Huyện Châu Thành", "region_name": "Tỉnh Bến Tre"}, "sale")
+    assert a["old_district"] != b["old_district"]

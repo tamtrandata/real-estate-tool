@@ -22,7 +22,7 @@ Cập nhật **chỉ chạy khi bạn gọi** (dòng lệnh hoặc nút trong tr
 |---|---|---|---|
 | Thanh khoản (50) | Tốc độ bán | 20 | số ngày tin còn rao (trung vị; càng ít càng tốt). Thô: lấy từ ngày đăng đầu và các ảnh chụp mỗi lần cập nhật |
 | | Hạ giá | 10 | tỷ lệ tin đã hạ giá (càng ít càng tốt) |
-| | Hạ tầng mới | 20 | dự án (tệp `data/infra_projects.csv` + đường/ga đang xây trên OSM) xong ≤ 2030 trong 5 km |
+| | Hạ tầng mới | 20 | dự án (tệp `data/infra_projects.csv` + đường/ga đang xây trên OSM) xong ≤ 2030 trong 5 km; dự án làm tay nhân 1/(1 + 0,25 × số năm còn lại), OSM đang xây nhân 0,7 |
 | Cho thuê (50) | Lợi suất gộp | 30 | trung vị giá thuê/m²/tháng × 12 ÷ trung vị giá bán/m² |
 | | Nhu cầu thuê | 20 | dân số 3 km (WorldPop) 40% + KCN/đại học/bệnh viện/ga 3 km 40% + số tin thuê ở phường 20% |
 
@@ -35,6 +35,8 @@ từ 30%; tỷ lệ thuận bên dưới) − 15 nếu chắc chắn không có 
 
 - Chợ Tốt/Nhà Tốt: API JSON công khai; mỗi lần đọc cách nhau ≥ 3 giây; khai báo tên công cụ. Chỉ lưu thông tin tin rao
   (không tên, số điện thoại, mã tài khoản người đăng, cũng không lưu phần mô tả). Dữ liệu chỉ dùng trên máy bạn.
-- Dự án hạ tầng làm tay (`data/infra_projects.csv`): tọa độ và năm xong là **ước chừng**, hãy tự rà lại.
-- Batdongsan: bạn chọn tự thu bằng trình duyệt, nhưng điều khoản của họ cấm sao chép và trang chặn công cụ tự động.
-  Chưa có bộ thu nào cho nguồn này trong bản đầu; xem báo cáo.
+- Dự án hạ tầng làm tay (`data/infra_projects.csv`): đã đối chiếu với báo chí (nguồn ghi ở cột `note`); tọa độ là điểm mẫu
+  trên tuyến, sai số cỡ vài km. Đoạn đã chạy (vd metro Hà Nội số 3 Nhổn–Cầu Giấy) không còn trong tệp.
+- Batdongsan: đã quyết bỏ lúc này; chỉ dùng Chợ Tốt/Nhà Tốt (trang Batdongsan chặn công cụ tự động và điều khoản cấm sao chép).
+- Tin thuê không có cơ chế "đã gỡ": khi chấm chỉ dùng tin thuê thấy trong 30 ngày gần nhất.
+- Trang chỉ mở trên máy bạn (`--server.address=localhost`).

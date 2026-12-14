@@ -63,9 +63,12 @@ class ChototClient:
             offset += PAGE
             if ads:
                 yield ads
-            exhausted = not ads or offset >= total
-            if exhausted:
+            # Trang rỗng khi chưa tới `total` là lỗi giữa chừng, không phải hết tin:
+            # chỉ coi là đọc đủ khi đã đi qua toàn bộ `total`.
+            if offset >= total and ads:
                 self.last_complete = total <= API_RESULT_CAP
+                return
+            if not ads:
                 return
             if (max_pages is not None and n >= max_pages) or offset >= API_RESULT_CAP:
                 return

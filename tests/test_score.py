@@ -48,13 +48,49 @@ def test_thin_wards_fall_back_to_larger_area_and_say_so(scored):
 
 
 def test_land_rental_pillar_is_demand_only_and_labelled_estimate(real_df):
-    land = real_df[real_df.kind == "sale"].iloc[:12].copy()
-    land["ptype"], land["bucket"] = "land", "x"
-    land["size"] = 150.0
-    s = score.compute(land, EMPTY_POI, EMPTY_POP, TODAY)
-    assert s.cells.rent_estimate.all()
-    assert (s.cells.rental == s.cells.p_demand).all()
-    assert "ước lượng" in s.cells.why.iloc[0]
+    # Hai phường thật, mỗi phường 3 tin bán, coi như đất. Đại học đặt sát phường A: nhu cầu A cao hơn B.
+    sale = real_df[real_df.kind == "sale"]
+    ward_a, ward_b = sale.ward.value_counts().index[:2]
+    land = pd.concat([sale[sale.ward == ward_a].head(3), sale[sale.ward == ward_b].head(3)]).copy()
+    land["ptype"], land["size"] = "land", 150.0
+    a = land[land.ward == ward_a]
+    poi = pd.DataFrame({"kind": "university", "name": "", "lat": a.lat.mean(), "lon": a.lon.mean(),
+                        "status": "existing", "year_done": None, "origin": "osm"}, index=range(5))
+    cells = score.compute(land, poi, EMPTY_POP, TODAY).cells.set_index("ward")
+    assert cells.rent_estimate.all() and (cells.confidence == "rất thấp").all()
+    # p_demand = 0,4×50 (dân số thiếu) + 0,4×(100 | 0) (nơi tạo nhu cầu) + 0,2×50 (tin thuê) = 70 | 30
+    # rental = 50 + (p_demand − 50) × 0,5 (hệ số mẫu rất thấp) = 60 | 40
+    assert cells.loc[ward_a, "rental"] == pytest.approx(60.0)
+    assert cells.loc[ward_b, "rental"] == pytest.approx(40.0)
+    assert "ước lượng" in cells.loc[ward_a, "why"]
+
+
+def test_cheap_bonus_is_proportional_up_to_ten():
+    got = score.cheap_adjustment([-0.15, -0.30, -0.45, 0.10])
+    assert got.tolist() == pytest.approx([5.0, 10.0, 10.0, 0.0])
+
+
+def test_infra_weight_falls_with_years_left_and_ignores_projects_after_2030():
+    wards = pd.DataFrame({"province": ["X"], "ward": ["w"], "lat": [10.0], "lon": [106.0]})
+    def proj(name, year):
+        return {"kind": "road", "name": name, "lat": 10.0, "lon": 106.0, "status": "planned",
+                "year_done": year, "origin": "manual"}
+    poi = pd.DataFrame([proj("xong-2026", 2026), proj("xong-2028", 2028), proj("xong-2035", 2035)])
+    out = score.geo_features(wards, poi, EMPTY_POP, TODAY)
+    assert out.infra_raw.iloc[0] == pytest.approx(1.0 + 1 / 1.5)  # 2026: 0 năm còn lại; 2028: 2 năm
+
+
+def test_days_on_market_ends_at_last_seen_not_today(real_df):
+    a = score.prepare(real_df, TODAY)
+    b = score.prepare(real_df, pd.Timestamp("2027-01-01").date())
+    row = a[a.listing_id == 136141378].iloc[0]
+    assert row.dom == pytest.approx(12.8609, abs=1e-4)  # 1/12 03:20:18 → 14/12 00:00
+    pd.testing.assert_series_equal(a[a.kind == "sale"].dom, b[b.kind == "sale"].dom)
+
+
+def test_stale_rent_listings_are_not_used(real_df):
+    late = score.prepare(real_df, pd.Timestamp("2027-02-01").date())
+    assert (late.kind == "sale").all() and len(late) > 0
 
 
 def test_pillars_are_zero_to_hundred(scored):
@@ -72,10 +108,8 @@ def test_weight_slider_endpoints_pick_each_pillar(scored):
 def test_listing_adjustments_cheap_bonus_and_missing_title_penalty(scored):
     L = scored.listings.copy()
     base = score.weighted(L, 0.5)
-    # rẻ hơn trung vị 15% → +5; rẻ từ 30% trở lên → +10 (tối đa); đắt hơn → 0
+    # rẻ từ 30% trở lên → +10 (tối đa); đắt hơn trung vị → 0 (mức tỷ lệ thuận: test_cheap_bonus...)
     assert L.adj_cheap.max() == pytest.approx(10.0)
-    cheap15 = L[(L.vs_median > -0.1501) & (L.vs_median < -0.1499)]
-    assert (cheap15.adj_cheap.round(3) == 5.0).all()
     assert (L[L.vs_median >= 0].adj_cheap == 0).all()
     # chắc chắn không sổ -15, còn lại không trừ
     assert (L[L.legal == "no"].adj_legal == -15).all() and len(L[L.legal == "no"]) > 0

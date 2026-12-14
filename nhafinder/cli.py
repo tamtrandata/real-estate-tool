@@ -28,4 +28,5 @@ def main(argv=None) -> None:
         from .geo import update_geo
         update_geo(db.connect(), refresh=args.refresh)
     elif args.cmd == "app":
-        sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "nhafinder" / "app.py")]))
+        sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "nhafinder" / "app.py"),
+                                "--server.address=localhost"]))

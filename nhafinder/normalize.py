@@ -49,7 +49,7 @@ def normalize_province(name: str | None) -> str | None:
 LEGAL_BY_TYPE = {
     "apartment": {6: "yes", 2: "pending", 5: "no", 4: "no"},
     "house": {1: "yes", 2: "pending", 4: "no", 5: "no", 6: "no"},
-    "land": {1: "yes"},
+    "land": {1: "yes", 2: "pending", 4: "no", 5: "no", 6: "no"},
 }
 LEGAL_LABEL = {"yes": "Có sổ", "pending": "Đang chờ sổ", "no": "Không sổ", "unknown": "Chưa rõ"}
 
@@ -68,6 +68,15 @@ def _ts(ms) -> datetime | None:
 
 def listing_url(list_id: int) -> str:
     return f"https://www.chotot.com/{list_id}.htm"
+
+
+def _old_district(raw: dict) -> str | None:
+    """Tên huyện cũ kèm tỉnh cũ: sau sáp nhập nhiều tỉnh mới có hai «Huyện Châu Thành» ở hai tỉnh cũ."""
+    district = (raw.get("area_name") or "").strip()
+    if not district:
+        return None
+    old_province = (raw.get("region_name") or "").strip()
+    return f"{district}, {old_province}" if old_province else district
 
 
 def normalize_chotot(raw: dict, kind: str) -> dict | None:
@@ -93,7 +102,7 @@ def normalize_chotot(raw: dict, kind: str) -> dict | None:
         "lon": float(lon),
         "province": province,
         "ward": ward.strip(),
-        "old_district": (raw.get("area_name") or "").strip() or None,
+        "old_district": _old_district(raw),
         "legal_code": raw.get("property_legal_document"),
         "legal": legal_status(ptype, raw.get("property_legal_document")),
         "rooms": raw.get("rooms"),

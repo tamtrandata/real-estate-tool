@@ -24,7 +24,9 @@ CREATE TABLE IF NOT EXISTS snapshots (
 CREATE TABLE IF NOT EXISTS poi (kind VARCHAR, name VARCHAR, lat DOUBLE, lon DOUBLE,
     status VARCHAR, year_done INTEGER, origin VARCHAR);
 CREATE TABLE IF NOT EXISTS population (lat DOUBLE, lon DOUBLE, pop DOUBLE);
-CREATE TABLE IF NOT EXISTS update_log (run_at TIMESTAMP, note VARCHAR);
+CREATE TABLE IF NOT EXISTS update_log (run_at TIMESTAMP, note VARCHAR, band_lo BIGINT, band_hi BIGINT);
+ALTER TABLE update_log ADD COLUMN IF NOT EXISTS band_lo BIGINT;
+ALTER TABLE update_log ADD COLUMN IF NOT EXISTS band_hi BIGINT;
 """
 
 LISTING_COLUMNS = [
@@ -51,6 +53,7 @@ def upsert_listings(con, rows: list[dict], today: date) -> None:
                 VALUES ({", ".join("?" * len(LISTING_COLUMNS))}, ?, ?, TRUE)
                 ON CONFLICT (source, listing_id) DO UPDATE SET
                   price=excluded.price, original_price=excluded.original_price,
+                  old_district=excluded.old_district,
                   size=excluded.size, list_time=excluded.list_time,
                   legal_code=excluded.legal_code, legal=excluded.legal,
                   last_seen=excluded.last_seen, active=TRUE""",
@@ -78,8 +81,11 @@ def mark_gone(con, source: str, ptype: str, price_lo: int, price_hi: int, today:
     return n
 
 
-def counts_by_province_type(con):
+def counts_by_province_type(con, rent_since: date | None = None):
+    """Tin bán đang rao và tin thuê thấy từ `rent_since` (tin thuê không có cơ chế "đã gỡ")."""
     return con.execute(
-        """SELECT province, ptype, kind, count(*) AS n FROM listings WHERE active
-           GROUP BY ALL ORDER BY province, ptype, kind"""
+        """SELECT province, ptype, kind, count(*) AS n FROM listings
+           WHERE active AND (kind = 'sale' OR ? IS NULL OR last_seen >= ?)
+           GROUP BY ALL ORDER BY province, ptype, kind""",
+        [rent_since, rent_since],
     ).fetchall()

@@ -62,3 +62,12 @@ def test_page_cap_leaves_scan_incomplete():
     c = ChototClient(sess, Throttle(clock=clk.now, sleep=clk.sleep))
     assert len(list(c.pages({}, max_pages=2))) == 2
     assert c.last_complete is False
+
+
+def test_empty_page_before_total_is_not_a_complete_scan():
+    clk = FakeClock()
+    ads = [{"list_id": i} for i in range(50)]
+    sess = FakeSession([{"ads": ads, "total": 120}, {"ads": [], "total": 120}])
+    c = ChototClient(sess, Throttle(clock=clk.now, sleep=clk.sleep))
+    assert [len(p) for p in c.pages({})] == [50]
+    assert c.last_complete is False

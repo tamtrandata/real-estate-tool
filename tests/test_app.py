@@ -17,16 +17,13 @@ def app(tmp_path, monkeypatch):
     for name, kind in [("sale_house.json", "sale"), ("sale_apt.json", "sale"),
                        ("rent_house.json", "rent"), ("rent_apt.json", "rent")]:
         db.upsert_listings(con, load_fixture(name, kind), TODAY)
+    con.execute("INSERT INTO update_log VALUES (now(), 'test', 800000000, 1200000000)")
     con.close()
     monkeypatch.setattr(config, "DB_PATH", path)
     at = AppTest.from_file(APP, default_timeout=60)
     at.run()
     assert not at.exception
     return at
-
-
-def frames(at):
-    return {tuple(df.value.columns)[:2]: df.value for df in at.dataframe}
 
 
 def listing_table(at):
@@ -71,9 +68,52 @@ def test_origin_and_radius_filter(app):
     assert 0 < after < before
 
 
-def test_empty_database_shows_how_to_update(tmp_path, monkeypatch):
-    path = tmp_path / "empty.duckdb"
-    db.connect(path).close()
+def test_missing_database_shows_how_to_update(tmp_path, monkeypatch):
+    path = tmp_path / "never-created.duckdb"
     monkeypatch.setattr(config, "DB_PATH", path)
     at = AppTest.from_file(APP, default_timeout=60).run()
     assert not at.exception and "Chưa có dữ liệu" in at.info[0].value
+
+
+def test_drilldown_table_has_every_listing_field(app):
+    ward_table = [df.value for df in app.dataframe if "Tin gốc" in df.value.columns]
+    assert len(ward_table) == 2  # bảng trong khu + bảng "Từng tin"
+    for t in ward_table:
+        assert {"Diện tích (m²)", "Giá/m² so với trung vị khu", "Sổ", "Tin gốc"} <= set(t.columns)
+
+
+def band_warnings(at):
+    return [w for w in at.warning if "chưa được cập nhật" in w.value]
+
+
+def test_budget_outside_scanned_band_warns_and_scanned_band_does_not(app):
+    assert not band_warnings(app)
+    app.number_input(key="budget").set_value(2_000_000_000).run()
+    assert band_warnings(app)
+
+
+def test_update_button_streams_log_and_reloads(app, monkeypatch):
+    def fake_update(con, budget, tol, log):
+        log("Đọc tin bán ...")
+        log("xong")
+    monkeypatch.setattr("nhafinder.update.run_update", fake_update)
+    app.sidebar.button[0].click().run()
+    assert not app.exception
+    assert "xong" in app.sidebar.code[0].value
+
+
+def test_aborted_update_is_reported_on_next_run(app):
+    app.session_state["updating"] = True  # cờ còn lại khi Streamlit dừng lượt cập nhật giữa chừng
+    app.run()
+    assert any("bị dừng giữa chừng" in w.value for w in app.sidebar.warning)
+    app.run()
+    assert not any("bị dừng giữa chừng" in w.value for w in app.sidebar.warning)
+
+
+def test_update_failure_is_shown_and_old_data_kept(app, monkeypatch):
+    def failing(con, budget, tol, log):
+        raise RuntimeError("Chợ Tốt không trả dữ liệu: HTTP 500")
+    monkeypatch.setattr("nhafinder.update.run_update", failing)
+    app.sidebar.button[0].click().run()
+    assert any("HTTP 500" in e.value for e in app.sidebar.error)
+    assert len(listing_table(app)) > 0

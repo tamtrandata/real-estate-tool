@@ -17,7 +17,7 @@ from .config import (
 )
 
 BUCKET_EDGES = {"apartment": [50, 80, 120], "house": [40, 60, 100], "land": [100, 200, 500]}
-LEVELS = {  # mức địa lý từ nhỏ đến lớn; None = bỏ qua nếu thiếu dữ liệu
+LEVELS = {  # mức địa lý từ nhỏ đến lớn
     "ward": ["province", "ward"],
     "district": ["province", "old_district"],
     "province": ["province"],
@@ -59,6 +59,9 @@ def _xy(lat, lon):
                             np.asarray(lat) * 110.57])
 
 
+RENT_FRESH_DAYS = 30  # tin thuê không bị đánh dấu "đã gỡ" nên chỉ tính tin thấy trong 30 ngày gần nhất
+
+
 def prepare(listings: pd.DataFrame, today: date) -> pd.DataFrame:
     df = listings.copy()
     df["ppm2"] = df["price"] / df["size"]
@@ -66,12 +69,18 @@ def prepare(listings: pd.DataFrame, today: date) -> pd.DataFrame:
     lo, hi = SALE_PPM2_RANGE
     rlo, rhi = RENT_PPM2_RANGE
     ok = (sale & df["ppm2"].between(lo, hi)) | (~sale & df["ppm2"].between(rlo, rhi))
-    df = df[ok].copy()
+    fresh = pd.to_datetime(df["last_seen"]) >= pd.Timestamp(today) - pd.Timedelta(days=RENT_FRESH_DAYS)
+    df = df[ok & (sale | fresh)].copy()
     df["bucket"] = [area_bucket(p, s) for p, s in zip(df["ptype"], df["size"])]
-    end = pd.to_datetime(df["last_seen"].where(~df["active"], pd.Timestamp(today)))
-    df["dom"] = (end - pd.to_datetime(df["orig_list_time"])).dt.total_seconds() / 86400
+    # Tới lần cuối thấy tin (không tới hôm nay): số ngày rao không già thêm khi không cập nhật.
+    df["dom"] = (pd.to_datetime(df["last_seen"]) - pd.to_datetime(df["orig_list_time"])).dt.total_seconds() / 86400
     df["cut"] = (df["original_price"].notna() & (df["original_price"] > df["price"])).astype(float)
     return df
+
+
+def cheap_adjustment(vs_median):
+    """Cộng tới +10 khi giá/m² rẻ hơn trung vị khu; tỷ lệ thuận, đủ 10 khi rẻ từ 30%."""
+    return np.clip(-np.asarray(vs_median, dtype=float) / ADJ_CHEAP_FULL_AT, 0, 1) * ADJ_CHEAP_MAX
 
 
 def _pool_stats(df: pd.DataFrame, level: str) -> pd.DataFrame:
@@ -86,7 +95,7 @@ def _pool_stats(df: pd.DataFrame, level: str) -> pd.DataFrame:
     return st.reset_index()
 
 
-def geo_features(wards: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame) -> pd.DataFrame:
+def geo_features(wards: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame, today: date) -> pd.DataFrame:
     """Hạ tầng mới trong 5 km, dân số và nơi tạo nhu cầu thuê trong 3 km quanh tâm mỗi phường."""
     from scipy.spatial import cKDTree
 
@@ -98,7 +107,9 @@ def geo_features(wards: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame) -> p
     if len(poi):
         new = poi[((poi["origin"] == "manual") & (poi["year_done"] <= INFRA_HORIZON_YEAR))
                   | (poi["status"] == "construction")]
-        weight_new = np.where(new["origin"] == "manual", 1.0, 0.7)
+        # Dự án càng xa năm xong càng ít giá trị: hệ số 1/(1 + 0,25 × số năm còn lại); OSM đang xây: 0,7.
+        years_left = (new["year_done"].fillna(today.year) - today.year).clip(lower=0).to_numpy(dtype=float)
+        weight_new = np.where(new["origin"] == "manual", 1 / (1 + 0.25 * years_left), 0.7)
         infra = np.zeros(len(wards))
         if len(new):
             tree = cKDTree(_xy(new["lat"], new["lon"]))
@@ -134,8 +145,7 @@ def compute(listings: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame, today:
     df = prepare(listings, today)
     sale = df[(df["kind"] == "sale") & df["active"]]
     cells = sale.groupby(["province", "ward", "ptype", "bucket"]).agg(
-        n_listings=("ppm2", "size"), old_district=("old_district", "first"),
-        lat=("lat", "mean"), lon=("lon", "mean")).reset_index()
+        old_district=("old_district", "first")).reset_index()
 
     # Chọn mức địa lý nhỏ nhất đủ MIN tin bán và tin thuê (đất chỉ cần tin bán).
     for level in LEVELS:
@@ -157,7 +167,7 @@ def compute(listings: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame, today:
     cells["yield_gross"] = cells["rent_ppm2"] * 12 / cells["sale_ppm2"]
 
     wards = df.groupby(["province", "ward"]).agg(lat=("lat", "mean"), lon=("lon", "mean")).reset_index()
-    cells = cells.merge(geo_features(wards, poi, pop), on=["province", "ward"], how="left")
+    cells = cells.merge(geo_features(wards, poi, pop, today), on=["province", "ward"], how="left")
     rent_count = (df[df["kind"] == "rent"].groupby(["province", "ward", "ptype"]).size()
                   .rename("ward_rent_count").reset_index())
     cells = cells.merge(rent_count, on=["province", "ward", "ptype"], how="left")
@@ -192,7 +202,7 @@ def compute(listings: pd.DataFrame, poi: pd.DataFrame, pop: pd.DataFrame, today:
                "sale_ppm2", "level", "why", "rent_estimate"]],
         on=["province", "ward", "ptype", "bucket"], how="left")
     L["vs_median"] = L["ppm2"] / L["sale_ppm2"] - 1
-    L["adj_cheap"] = np.clip(-L["vs_median"] / ADJ_CHEAP_FULL_AT, 0, 1) * ADJ_CHEAP_MAX
+    L["adj_cheap"] = cheap_adjustment(L["vs_median"])
     L["adj_legal"] = np.where(L["legal"] == "no", ADJ_NO_TITLE, 0.0)
     return Scored(cells=cells, listings=L)
 

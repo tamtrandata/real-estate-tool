@@ -38,8 +38,7 @@ def rank_listings(L: pd.DataFrame, liquidity_share: float) -> pd.DataFrame:
 def rank_cells(scored: Scored, listings_in_band: pd.DataFrame, liquidity_share: float) -> pd.DataFrame:
     """Chỉ giữ ô có ít nhất một tin trong khoảng giá đang lọc."""
     key = ["province", "ward", "ptype", "bucket"]
-    n = listings_in_band.groupby(key).agg(n_in_band=("price", "size"),
-                                          median_price=("price", "median")).reset_index()
+    n = listings_in_band.groupby(key).agg(n_in_band=("price", "size")).reset_index()
     out = scored.cells.merge(n, on=key)
     out["score"] = weighted(out, liquidity_share)
     return out.sort_values("score", ascending=False)

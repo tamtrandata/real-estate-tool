@@ -22,21 +22,45 @@ st.set_page_config(page_title="Tìm nơi mua theo ngân sách", layout="wide")
 
 @st.cache_data(show_spinner="Đang chấm điểm ...")
 def load_scored(db_stamp: float):
+    if not DB_PATH.exists():
+        return None
     con = db.connect(DB_PATH, read_only=True)
     try:
         listings = con.execute("SELECT * FROM listings").df()
         poi = con.execute("SELECT * FROM poi").df()
         pop = con.execute("SELECT * FROM population").df()
         last = con.execute("SELECT max(run_at) FROM update_log").fetchone()[0]
+        bands = con.execute("SELECT band_lo, band_hi FROM update_log WHERE band_lo IS NOT NULL").fetchall()
     finally:
         con.close()
     if listings.empty:
         return None
-    return compute(listings, poi, pop), last
+    return compute(listings, poi, pop), last, bands
 
 
 def db_stamp() -> float:
     return DB_PATH.stat().st_mtime if DB_PATH.exists() else 0.0
+
+
+def listing_view(df: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "Điểm": df["score"].round(1),
+        "Thanh khoản": df["liquidity"].round(1),
+        "Cho thuê": df["rental"].round(1),
+        "Độ tin cậy": df["confidence"],
+        "Giá (VND)": df["price"],
+        "Diện tích (m²)": df["size"],
+        "Giá/m² so với trung vị khu": df["vs_median"].map(lambda v: f"{v:+.0%}"),
+        "Sổ": df["legal"].map(LEGAL_LABEL),
+        "Loại": df["ptype"].map(TYPE_LABEL),
+        "Tỉnh": df["province"], "Xã/phường": df["ward"],
+        "Tin gốc": df["url"],
+        "Vì sao": df["why"],
+    })
+
+
+LISTING_COLUMNS = {"Tin gốc": st.column_config.LinkColumn("Tin gốc", display_text="Mở tin"),
+                   "Giá (VND)": st.column_config.NumberColumn(format="%d")}
 
 
 def fmt_money(v: float) -> str:
@@ -61,7 +85,12 @@ with st.sidebar:
     liq_pct = st.slider("Thanh khoản tương lai (%) — phần còn lại là cho thuê", 0, 100, 50, key="liq")
     st.caption(f"Thanh khoản {liq_pct}% · Cho thuê {100 - liq_pct}%")
     st.divider()
-    if st.button("Cập nhật dữ liệu tin rao", help="Đọc Chợ Tốt, mỗi lần đọc cách nhau 3 giây; có thể mất vài phút."):
+    if st.session_state.pop("updating", False):
+        st.warning("Lượt cập nhật trước bị dừng giữa chừng (có thể do bạn đổi bộ lọc). Dữ liệu cũ vẫn giữ; hãy bấm cập nhật lại.")
+    if st.button("Cập nhật dữ liệu tin rao",
+                 help="Đọc Chợ Tốt, mỗi lần đọc cách nhau 3 giây; có thể mất ~20 phút. Đừng đổi bộ lọc khi đang cập nhật."):
+        # Đổi bộ lọc giữa chừng làm Streamlit dừng lượt chạy bằng BaseException; cờ này còn lại để lượt sau báo.
+        st.session_state["updating"] = True
         box = st.empty()
         lines: list[str] = []
 
@@ -72,10 +101,11 @@ with st.sidebar:
         con = db.connect(DB_PATH)
         try:
             run_update(con, int(budget), tol, log=log)
-        except Exception as exc:  # giữ dữ liệu cũ, báo lỗi cho người dùng
+        except Exception as exc:  # dữ liệu đã ghi trước đó vẫn còn
             st.error(f"Cập nhật dừng giữa chừng: {exc}")
         finally:
             con.close()
+        st.session_state["updating"] = False
         st.cache_data.clear()
 
 st.title("Tìm nơi tiềm năng mua đất, nhà, chung cư theo ngân sách")
@@ -85,7 +115,7 @@ loaded = load_scored(db_stamp())
 if loaded is None:
     st.info("Chưa có dữ liệu. Bấm “Cập nhật dữ liệu tin rao” ở thanh bên hoặc chạy `python -m nhafinder update`.")
     st.stop()
-scored, last_update = loaded
+scored, last_update, bands = loaded
 
 origin = None
 if olat.strip() and olon.strip():
@@ -96,6 +126,10 @@ if olat.strip() and olon.strip():
 
 inband = filter_listings(scored.listings, int(budget), tol, ptypes, provinces,
                          origin, max_km if origin else None)
+lo_band, hi_band = budget * (1 - tol), budget * (1 + tol)
+if not any(lo <= lo_band and hi_band <= hi for lo, hi in bands):
+    st.warning(f"Khoảng giá {fmt_money(lo_band)} – {fmt_money(hi_band)} chưa được cập nhật nên danh sách có thể thiếu. "
+               "Bấm “Cập nhật dữ liệu tin rao” ở thanh bên.")
 share = liq_pct / 100
 ranked = rank_listings(inband, share)
 cells = rank_cells(scored, inband, share)
@@ -127,31 +161,13 @@ with tab_areas:
         sub = ranked[(ranked["province"] == r["province"]) & (ranked["ward"] == r["ward"])
                      & (ranked["ptype"] == r["ptype"]) & (ranked["bucket"] == r["bucket"])]
         st.write(f"**{len(sub)} tin** trong khu này, xếp theo điểm.")
-        st.dataframe(pd.DataFrame({"Điểm": sub["score"].round(1), "Giá": sub["price"], "Link": sub["url"]}),
-                     hide_index=True, width="stretch",
-                     column_config={"Link": st.column_config.LinkColumn("Tin gốc", display_text="Mở tin")})
+        st.dataframe(listing_view(sub), hide_index=True, width="stretch", column_config=LISTING_COLUMNS)
 
 with tab_list:
     if ranked.empty:
         st.warning("Không có tin nào trong bộ lọc.")
     else:
-        table = pd.DataFrame({
-            "Điểm": ranked["score"].round(1),
-            "Thanh khoản": ranked["liquidity"].round(1),
-            "Cho thuê": ranked["rental"].round(1),
-            "Độ tin cậy": ranked["confidence"],
-            "Giá (VND)": ranked["price"],
-            "Diện tích (m²)": ranked["size"],
-            "Giá/m² so với trung vị khu": ranked["vs_median"].map(lambda v: f"{v:+.0%}"),
-            "Sổ": ranked["legal"].map(LEGAL_LABEL),
-            "Loại": ranked["ptype"].map(TYPE_LABEL),
-            "Tỉnh": ranked["province"], "Xã/phường": ranked["ward"],
-            "Tin gốc": ranked["url"],
-            "Vì sao": ranked["why"],
-        })
-        st.dataframe(table, hide_index=True, width="stretch",
-                     column_config={"Tin gốc": st.column_config.LinkColumn("Tin gốc", display_text="Mở tin"),
-                                    "Giá (VND)": st.column_config.NumberColumn(format="%d")})
+        st.dataframe(listing_view(ranked), hide_index=True, width="stretch", column_config=LISTING_COLUMNS)
 
 with tab_map:
     if ranked.empty:
