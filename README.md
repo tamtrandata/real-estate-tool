@@ -28,8 +28,7 @@ Cập nhật **chỉ chạy khi bạn gọi** (dòng lệnh hoặc nút trong tr
 
 Mỗi chỉ số đổi sang phân vị 0–100 trong cùng loại hình. Một ô cần ít nhất 10 tin bán và 10 tin thuê;
 thiếu thì lấy cấp quận/huyện cũ rồi tỉnh, và ghi rõ ở cột "Vì sao" cùng độ tin cậy. Mẫu càng mỏng (cao 1,0 · vừa 0,9 · thấp 0,75 · rất thấp 0,5) thì điểm trụ càng bị kéo về 50.
-Đất: phần cho thuê chỉ dùng nhu cầu thuê, ghi "ước lượng". Điểm từng tin = điểm ô + tới 10 (rẻ hơn trung vị khu
-từ 30%; tỷ lệ thuận bên dưới) − 15 nếu chắc chắn không có sổ.
+Đất: phần cho thuê chỉ dùng nhu cầu thuê, ghi "ước lượng". Điểm từng tin = điểm ô + tới 10 (tỷ lệ thuận với mức rẻ hơn trung vị khu; đủ 10 khi rẻ từ 30%) − 15 nếu chắc chắn không có sổ.
 
 ## Dữ liệu và giới hạn
 
