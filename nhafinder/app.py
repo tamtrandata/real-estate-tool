@@ -27,11 +27,12 @@ def load_scored(db_stamp: float):
         listings = con.execute("SELECT * FROM listings").df()
         poi = con.execute("SELECT * FROM poi").df()
         pop = con.execute("SELECT * FROM population").df()
+        last = con.execute("SELECT max(run_at) FROM update_log").fetchone()[0]
     finally:
         con.close()
     if listings.empty:
         return None
-    return compute(listings, poi, pop)
+    return compute(listings, poi, pop), last
 
 
 def db_stamp() -> float:
@@ -80,10 +81,11 @@ with st.sidebar:
 st.title("Tìm nơi tiềm năng mua đất, nhà, chung cư theo ngân sách")
 st.caption("Gợi ý nơi nên đi xem, không phải lời khuyên đầu tư. Giá là giá rao, chưa tính thuế phí và mặc cả.")
 
-scored = load_scored(db_stamp())
-if scored is None:
+loaded = load_scored(db_stamp())
+if loaded is None:
     st.info("Chưa có dữ liệu. Bấm “Cập nhật dữ liệu tin rao” ở thanh bên hoặc chạy `python -m nhafinder update`.")
     st.stop()
+scored, last_update = loaded
 
 origin = None
 if olat.strip() and olon.strip():
@@ -101,7 +103,7 @@ cells = rank_cells(scored, inband, share)
 m1, m2, m3 = st.columns(3)
 m1.metric("Tin trong khoảng giá", f"{len(inband):,}")
 m2.metric("Khu vực", f"{len(cells):,}")
-m3.metric("Lần cập nhật gần nhất", pd.Timestamp(DB_PATH.stat().st_mtime, unit="s").strftime("%d/%m %H:%M"))
+m3.metric("Lần cập nhật gần nhất", last_update.strftime("%d/%m %H:%M") if last_update else "chưa có")
 
 tab_areas, tab_list, tab_map = st.tabs(["Xếp hạng khu vực", "Từng tin", "Bản đồ"])
 
@@ -138,7 +140,6 @@ with tab_list:
             "Thanh khoản": ranked["liquidity"].round(1),
             "Cho thuê": ranked["rental"].round(1),
             "Độ tin cậy": ranked["confidence"],
-            "Vì sao": ranked["why"],
             "Giá (VND)": ranked["price"],
             "Diện tích (m²)": ranked["size"],
             "Giá/m² so với trung vị khu": ranked["vs_median"].map(lambda v: f"{v:+.0%}"),
@@ -146,6 +147,7 @@ with tab_list:
             "Loại": ranked["ptype"].map(TYPE_LABEL),
             "Tỉnh": ranked["province"], "Xã/phường": ranked["ward"],
             "Tin gốc": ranked["url"],
+            "Vì sao": ranked["why"],
         })
         st.dataframe(table, hide_index=True, width="stretch",
                      column_config={"Tin gốc": st.column_config.LinkColumn("Tin gốc", display_text="Mở tin"),
