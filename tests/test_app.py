@@ -27,7 +27,9 @@ def app(tmp_path, monkeypatch):
 
 
 def listing_table(at):
-    return next(df.value for df in at.dataframe if "Giá (VND)" in df.value.columns and "Vì sao" in df.value.columns)
+    """Bảng «Từng tin» (bảng cuối); bảng trước đó là tin trong khu đang chọn."""
+    tables = [df.value for df in at.dataframe if "Giá (VND)" in df.value.columns and "Vì sao" in df.value.columns]
+    return tables[-1]
 
 
 def area_table(at):
@@ -92,14 +94,21 @@ def test_budget_outside_scanned_band_warns_and_scanned_band_does_not(app):
     assert band_warnings(app)
 
 
-def test_update_button_streams_log_and_reloads(app, monkeypatch):
+def test_update_button_streams_log_and_reloads_table(app, monkeypatch):
+    new_url = "https://www.chotot.com/999000111.htm"
+    assert new_url not in listing_table(app)["Tin gốc"].tolist()
+
     def fake_update(con, budget, tol, log):
         log("Đọc tin bán ...")
+        row = {**load_fixture("sale_house.json", "sale")[0], "listing_id": 999000111,
+               "url": new_url, "price": 1_000_000_000}
+        db.upsert_listings(con, [row], TODAY)
         log("xong")
     monkeypatch.setattr("nhafinder.update.run_update", fake_update)
     app.sidebar.button[0].click().run()
     assert not app.exception
     assert "xong" in app.sidebar.code[0].value
+    assert new_url in listing_table(app)["Tin gốc"].tolist()
 
 
 def test_aborted_update_is_reported_on_next_run(app):

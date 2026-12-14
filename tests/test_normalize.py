@@ -73,3 +73,15 @@ def test_old_district_includes_old_province_so_same_named_districts_stay_apart()
     a = normalize_chotot({**ad, "area_name": "Huyện Châu Thành", "region_name": "Tỉnh Tiền Giang"}, "sale")
     b = normalize_chotot({**ad, "area_name": "Huyện Châu Thành", "region_name": "Tỉnh Bến Tre"}, "sale")
     assert a["old_district"] != b["old_district"]
+
+
+def test_real_listings_carry_old_province_so_merged_province_districts_stay_apart():
+    # Tin thật (2026-12-14): region_name là tỉnh CŨ, region_name_v3 là tỉnh mới.
+    ads = json.loads((FIX / "sale_land_mekong.json").read_text())["ads"]
+    rows = [normalize_chotot(a, "sale") for a in ads]
+    rows = [r for r in rows if r]
+    tay_ninh = {r["old_district"].rsplit(", ", 1)[1] for r in rows if r["province"] == "Tây Ninh"}
+    assert tay_ninh == {"Long An", "Tây Ninh"}  # hai tỉnh cũ gộp thành Tây Ninh mới
+    chau_thanh = next(r for r in rows if r["listing_id"] == 135844927)
+    assert chau_thanh["province"] == "Cần Thơ"
+    assert chau_thanh["old_district"] == "Huyện Châu Thành, Hậu Giang"
