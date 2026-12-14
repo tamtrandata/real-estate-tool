@@ -1,0 +1,10 @@
+duckdb
+streamlit
+pandas
+numpy
+scipy
+requests
+pydeck
+osmium
+rasterio
+pytest
