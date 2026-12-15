@@ -62,6 +62,9 @@ def test_basemap_differs_by_style_and_satellite_ignores_light_dark():
     assert road_light["tiles"] != road_dark["tiles"] and "Dark" in road_dark["tiles"]
     sat = view.basemap("ve_tinh", "toi")
     assert sat == view.basemap("ve_tinh", "sang") and "World_Imagery" in sat["tiles"] and sat["labels"]
+    # Mỗi nền ghi nguồn của chính dịch vụ: nguồn ảnh vệ tinh không được gán cho nền đường xá.
+    assert "Earthstar" in sat["attr"] and "Earthstar" not in road_light["attr"] + road_dark["attr"]
+    assert "OpenStreetMap" in road_light["attr"] and "OpenStreetMap" in road_dark["attr"]
 
 
 def test_narrow_keeps_only_the_chosen_ward_and_cell(scored):

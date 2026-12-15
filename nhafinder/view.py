@@ -46,14 +46,16 @@ def rank_cells(scored: Scored, listings_in_band: pd.DataFrame, liquidity_share: 
 
 # --- Chọn trên một màn hình: các hàm thuần để trang và kiểm thử dùng chung ---
 
-CELL_KEY = ["province", "ward", "ptype", "bucket"]
-
 STYLE_DEFAULT = {"kieu": "ve_tinh", "nen": "sang"}  # mặc định chốt khi duyệt kế hoạch
 STYLE_VALUES = {"kieu": ("duong_xa", "ve_tinh"), "nen": ("sang", "toi")}
 STYLE_LABEL = {"duong_xa": "Đường xá", "ve_tinh": "Vệ tinh", "sang": "☀ Sáng", "toi": "☾ Tối"}
 
 ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/%s/MapServer/tile/{z}/{y}/{x}"
-ESRI_ATTR = "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+# Dòng ghi nguồn lấy từ copyrightText của chính từng dịch vụ ô của Esri.
+ATTR_IMAGERY = "Tiles © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community"
+ATTR_STREET = ("Tiles © Esri — Sources: Esri, HERE, Garmin, USGS, Intermap, INCREMENT P, NRCan, Esri Japan, METI, "
+               "Esri China (Hong Kong), Esri Korea, Esri (Thailand), NGCC, © OpenStreetMap contributors, and the GIS User Community")
+ATTR_DARK = "Tiles © Esri — Esri, HERE, Garmin, © OpenStreetMap contributors, and the GIS user community"
 
 
 def parse_style(params) -> dict:
@@ -71,11 +73,11 @@ def basemap(kieu: str, nen: str) -> dict:
     (rastertiles/*, dark_all) nay trả ảnh chữ «API KEY REQUIRED»; `native_zoom` là mức phóng cuối có ảnh thật."""
     if kieu == "ve_tinh":
         return {"tiles": ESRI % "World_Imagery", "labels": ESRI % "Reference/World_Boundaries_and_Places",
-                "attr": ESRI_ATTR, "native_zoom": 19}
+                "attr": ATTR_IMAGERY + "; labels: Esri, HERE, Garmin, © OpenStreetMap contributors", "native_zoom": 19}
     if nen == "toi":
         return {"tiles": ESRI % "Canvas/World_Dark_Gray_Base", "labels": ESRI % "Canvas/World_Dark_Gray_Reference",
-                "attr": ESRI_ATTR, "native_zoom": 16}
-    return {"tiles": ESRI % "World_Street_Map", "labels": None, "attr": ESRI_ATTR, "native_zoom": 19}
+                "attr": ATTR_DARK, "native_zoom": 16}
+    return {"tiles": ESRI % "World_Street_Map", "labels": None, "attr": ATTR_STREET, "native_zoom": 19}
 
 
 def narrow(ranked: pd.DataFrame, ward: tuple[str, str] | None, cell: tuple[str, str] | None) -> pd.DataFrame:

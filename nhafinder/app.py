@@ -23,16 +23,30 @@ st.set_page_config(page_title="Tìm nơi mua theo ngân sách", layout="wide")
 st.markdown("<style>.block-container{padding-top:2.6rem;padding-bottom:0.3rem}</style>", unsafe_allow_html=True)
 
 ss = st.session_state
-NOTHING = {"ward": None, "cell": None, "lid": None}
+# via: nguồn đã chọn xã/phường. "map" (nhấn chấm) thì bảng khu chỉ còn khu của xã đó; "area" (nhấn dòng
+# khu từ «cả vùng») thì bảng khu giữ nguyên, bỏ nhấn dòng đó trả về cả vùng.
+NOTHING = {"ward": None, "cell": None, "lid": None, "via": None}
+
+# Khóa bản đồ đổi mỗi lần lựa chọn đổi: streamlit-folium dựng khung mới khi bản đồ đổi và trả lại đúng tọa độ
+# lần nhấn cũ, nên nhấn lại cùng một chấm sẽ bị coi là sự kiện cũ nếu giữ khóa.
+ss.setdefault("_v_map", 0)
+
+
+def new_map_key() -> None:
+    ss["_v_map"] += 1
+    ss["_seen_dot"] = ss["_seen_blank"] = None
+    ss["_map_key"] = f"map|{ss['_v_map']}"  # cũng khi trang dừng trước khi vẽ bản đồ (kết quả rỗng)
+
 
 # Nhấn chỗ trống trên bản đồ đặt «chỗ tôi». Phải làm trước khi ô nhập vĩ độ/kinh độ được vẽ,
 # vì Streamlit không cho gán giá trị ô nhập sau khi nó đã vẽ trong lượt chạy.
-map_event = ss.get("map") or {}
+map_event = ss.get(ss.get("_map_key", "map|0")) or {}
 blank_click = map_event.get("last_clicked")
 if blank_click and (blank_click["lat"], blank_click["lng"]) != ss.get("_seen_blank"):
     ss["_seen_blank"] = (blank_click["lat"], blank_click["lng"])
     ss["olat"], ss["olon"] = f"{blank_click['lat']:.5f}", f"{blank_click['lng']:.5f}"
     ss["sel"] = dict(NOTHING)
+    new_map_key()
     ss["_v_area"] = ss.get("_v_area", 0) + 1
     ss["_v_list"] = ss.get("_v_list", 0) + 1
 
@@ -183,11 +197,14 @@ def detail_box(r) -> None:
 
 if ranked.empty or cells.empty:
     st.warning("Không có tin nào trong bộ lọc.")
+    if origin:
+        st.button("Bỏ chỗ tôi", on_click=lambda: ss.update(olat="", olon=""))
     st.stop()
 
 # --- Trạng thái chọn: xã/phường, ô (loại, diện tích) và tin; mọi nguồn nhấn đều ghi vào đây ---
 fsig = str((int(budget), tol, tuple(ptypes), tuple(provinces), origin, max_km if origin else None, liq_pct))
 if ss.get("_fsig") != fsig:  # đổi bộ lọc thì lựa chọn cũ có thể không còn tồn tại
+    new_map_key()
     ss.update(_fsig=fsig, sel=dict(NOTHING), _v_area=ss.get("_v_area", 0) + 1, _v_list=ss.get("_v_list", 0) + 1)
 sel = ss.setdefault("sel", dict(NOTHING))
 ss.setdefault("_v_area", 0)
@@ -199,7 +216,7 @@ if obj and (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count")) 
     ss["_seen_dot"] = (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count"))
     hit = nearest_listing(pts, obj["lat"], obj["lng"])
     if hit is not None:
-        sel = {"ward": (hit["province"], hit["ward"]), "cell": None, "lid": int(hit["listing_id"])}
+        sel = {"ward": (hit["province"], hit["ward"]), "cell": None, "lid": int(hit["listing_id"]), "via": "map"}
         ss["_v_area"] += 1
         ss["_v_list"] += 1
 
@@ -212,15 +229,18 @@ if keys:
         if a_rows:
             p_, w_, t_, b_ = ss["_area_ids"][a_rows[0]]
             top = narrow(ranked, (p_, w_), (t_, b_))
-            sel = {"ward": (p_, w_), "cell": (t_, b_), "lid": int(top["listing_id"].iloc[0]) if len(top) else None}
+            sel = {"ward": (p_, w_), "cell": (t_, b_), "lid": int(top["listing_id"].iloc[0]) if len(top) else None,
+                   "via": sel["via"] or "area"}
+        elif sel["via"] == "area":
+            sel = dict(NOTHING)
+            ss["_v_area"] += 1  # bảng khu về đủ dòng
         else:
             sel = {**sel, "cell": None}
-        ss["_v_area"] += 1
         ss["_v_list"] += 1
     elif l_rows is not None and l_rows != seen.get(keys["list"]):
         sel = {**sel, "lid": ss["_list_ids"][l_rows[0]] if l_rows else None}
 
-if st.session_state.pop("_clear", False):
+if ss.pop("_clear", False):
     sel = dict(NOTHING)
     ss["_v_area"] += 1
     ss["_v_list"] += 1
@@ -229,6 +249,8 @@ if sel["ward"] is not None and narrow(ranked, sel["ward"], sel["cell"]).empty:
     sel = dict(NOTHING)
 if sel["lid"] is not None and sel["lid"] not in set(ranked["listing_id"]):
     sel = {**sel, "lid": None}
+if sel != ss["sel"]:
+    new_map_key()
 ss["sel"] = sel
 
 # --- Đầu trang: kiểu bản đồ, trạng thái đang xem ---
@@ -237,11 +259,11 @@ ss.setdefault("kieu", style["kieu"])
 ss.setdefault("nen", style["nen"])
 c_kieu, c_nen, c_now, c_clear = st.columns([3, 2.6, 5, 1.9], vertical_alignment="bottom")
 kieu = c_kieu.segmented_control("Kiểu bản đồ", STYLE_VALUES["kieu"], format_func=STYLE_LABEL.get,
-                                key="kieu", selection_mode="single",
-                                label_visibility="collapsed") or style["kieu"]
+                                key="kieu", selection_mode="single", required=True,
+                                label_visibility="collapsed")
 nen = c_nen.segmented_control("Nền", STYLE_VALUES["nen"], format_func=STYLE_LABEL.get, key="nen",
-                              selection_mode="single",
-                              label_visibility="collapsed", disabled=kieu == "ve_tinh") or style["nen"]
+                              selection_mode="single", required=True,
+                              label_visibility="collapsed", disabled=kieu == "ve_tinh")
 st.query_params["kieu"], st.query_params["nen"] = kieu, nen
 where = "cả vùng"
 if sel["ward"]:
@@ -251,11 +273,10 @@ if sel["ward"]:
 c_now.markdown(f"Đang xem: **{where}**  \n"
                f"<small>{len(inband):,} tin · {len(cells):,} khu vực · cập nhật "
                f"{last_update.strftime('%d/%m %H:%M') if last_update else 'chưa có'}</small>", unsafe_allow_html=True)
-if c_clear.button("✕ Bỏ chọn", key="clear_btn", disabled=sel == NOTHING):
-    ss["_clear"] = True
-    st.rerun()
+c_clear.button("✕ Bỏ chọn", key="clear_btn", disabled=sel == NOTHING, on_click=lambda: ss.update(_clear=True))
 
 # --- Bản đồ ---
+in_all = narrow(ranked, sel["ward"], sel["cell"])  # khung bay tới tính trên mọi tin của lựa chọn, không chỉ chấm đã vẽ
 in_sel = narrow(pts, sel["ward"], sel["cell"])
 chosen_ids = set(in_sel["listing_id"])
 base = basemap(kieu, nen)
@@ -277,16 +298,17 @@ for r in pts.itertuples():
     ).add_to(fmap)
 if origin:
     folium.Marker(origin, tooltip="Chỗ tôi", icon=folium.Icon(color="blue", icon="home")).add_to(fmap)
-shown = in_sel if dimmed else pts
+shown = in_all if dimmed else pts
 fmap.fit_bounds([[shown["lat"].min(), shown["lon"].min()], [shown["lat"].max(), shown["lon"].max()]],
                 padding=(30, 30), max_zoom=15)
-st_folium(fmap, key="map", height=300, use_container_width=True,
+map_key = f"map|{ss['_v_map']}"
+st_folium(fmap, key=map_key, height=300, use_container_width=True,
           returned_objects=["last_clicked", "last_object_clicked"])
 st.caption("Xanh = điểm cao, đỏ = điểm thấp · nhấn chấm: chọn xã/phường · nhấn chỗ trống: đặt «chỗ tôi»")
 
 # --- Hai bảng và ô chi tiết ---
 col_area, col_list, col_detail = st.columns([5, 5, 4])
-area_cells = cells if not (sel["ward"] and sel["cell"] is None) else cells[
+area_cells = cells if sel["via"] != "map" else cells[
     (cells["province"] == sel["ward"][0]) & (cells["ward"] == sel["ward"][1])]
 area_cells = area_cells.reset_index(drop=True)
 ids = [tuple(x) for x in area_cells[["province", "ward", "ptype", "bucket"]].itertuples(index=False)]
@@ -298,7 +320,7 @@ with col_area:
                  column_order=ARE_COLS, on_select="rerun", selection_mode="single-row",
                  selection_default={"selection": {"rows": default_area, "columns": []}})
 
-lst = narrow(ranked, sel["ward"], sel["cell"]).reset_index(drop=True)
+lst = in_all.reset_index(drop=True)
 lids = [int(x) for x in lst["listing_id"]]
 default_list = [lids.index(sel["lid"])] if sel["lid"] in lids else []
 lkey = f"list|{ss['_v_list']}"
@@ -316,6 +338,7 @@ with col_detail:
         else:
             detail_box(ranked[ranked["listing_id"] == sel["lid"]].iloc[0])
 
-ss["_keys"] = {"area": akey, "list": lkey}
+ss["_keys"] = {"area": akey, "list": lkey, "map": map_key}
+ss["_map_key"] = map_key
 ss["_area_ids"], ss["_list_ids"] = ids, lids
 ss["_seen_rows"] = {akey: default_area, lkey: default_list}
