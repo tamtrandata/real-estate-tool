@@ -265,7 +265,7 @@ if sel != ss["sel"]:
     new_map_key()
 ss["sel"] = sel
 
-# --- Đầu trang: kiểu bản đồ, trạng thái đang xem ---
+# --- Đầu trang: trạng thái đang xem ---
 where = "cả vùng"
 if sel["ward"]:
     where = f"{sel['ward'][1]}, {sel['ward'][0]}"
@@ -284,7 +284,7 @@ base = basemap(kieu, nen)
 fmap = folium.Map(tiles=None, prefer_canvas=True, zoom_control=True, control_scale=True)
 # Dòng ghi nguồn đầy đủ nhưng một dòng, cắt bằng «…», rê chuột thì hiện đủ (như esri-leaflet); nếu không nó xuống hai dòng và che đáy bản đồ.
 fmap.get_root().header.add_child(folium.Element(
-    "<style>.leaflet-control-attribution{max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;"
+    "<style>.leaflet-control-attribution{box-sizing:border-box;max-width:calc(100vw - 20px);white-space:nowrap;overflow:hidden;"
     "text-overflow:ellipsis}.leaflet-control-attribution:hover{white-space:normal}</style>"))
 for url, name in ((base["tiles"], "nền"), (base["labels"], "tên")):
     if url:
