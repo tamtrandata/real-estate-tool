@@ -141,6 +141,19 @@ with st.sidebar:
 
 st.markdown("##### Tìm nơi tiềm năng mua đất, nhà, chung cư theo ngân sách")
 
+# Hai nút kiểu nền vẽ trước mọi st.stop(): Streamlit gỡ widget không được vẽ, rồi vẽ lại mà không hiện giá trị mã đang dùng.
+style = parse_style(st.query_params)
+ss.setdefault("kieu", style["kieu"])
+ss.setdefault("nen", style["nen"])
+c_kieu, c_nen, c_now, c_clear = st.columns([3, 2.6, 5, 1.9], vertical_alignment="bottom")
+kieu = c_kieu.segmented_control("Kiểu bản đồ", STYLE_VALUES["kieu"], format_func=STYLE_LABEL.get,
+                                key="kieu", selection_mode="single", required=True,
+                                label_visibility="collapsed")
+nen = c_nen.segmented_control("Nền", STYLE_VALUES["nen"], format_func=STYLE_LABEL.get, key="nen",
+                              selection_mode="single", required=True,
+                              label_visibility="collapsed", disabled=kieu == "ve_tinh")
+st.query_params["kieu"], st.query_params["nen"] = kieu, nen
+
 loaded = load_scored(db_stamp())
 if loaded is None:
     st.info("Chưa có dữ liệu. Bấm “Cập nhật dữ liệu tin rao” ở thanh bên hoặc chạy `python -m nhafinder update`.")
@@ -253,17 +266,6 @@ if sel != ss["sel"]:
 ss["sel"] = sel
 
 # --- Đầu trang: kiểu bản đồ, trạng thái đang xem ---
-style = parse_style(st.query_params)
-ss.setdefault("kieu", style["kieu"])
-ss.setdefault("nen", style["nen"])
-c_kieu, c_nen, c_now, c_clear = st.columns([3, 2.6, 5, 1.9], vertical_alignment="bottom")
-kieu = c_kieu.segmented_control("Kiểu bản đồ", STYLE_VALUES["kieu"], format_func=STYLE_LABEL.get,
-                                key="kieu", selection_mode="single", required=True,
-                                label_visibility="collapsed")
-nen = c_nen.segmented_control("Nền", STYLE_VALUES["nen"], format_func=STYLE_LABEL.get, key="nen",
-                              selection_mode="single", required=True,
-                              label_visibility="collapsed", disabled=kieu == "ve_tinh")
-st.query_params["kieu"], st.query_params["nen"] = kieu, nen
 where = "cả vùng"
 if sel["ward"]:
     where = f"{sel['ward'][1]}, {sel['ward'][0]}"
@@ -280,6 +282,10 @@ in_sel = narrow(pts, sel["ward"], sel["cell"])
 chosen_ids = set(in_sel["listing_id"])
 base = basemap(kieu, nen)
 fmap = folium.Map(tiles=None, prefer_canvas=True, zoom_control=True, control_scale=True)
+# Dòng ghi nguồn đầy đủ nhưng một dòng, cắt bằng «…», rê chuột thì hiện đủ (như esri-leaflet); nếu không nó xuống hai dòng và che đáy bản đồ.
+fmap.get_root().header.add_child(folium.Element(
+    "<style>.leaflet-control-attribution{max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;"
+    "text-overflow:ellipsis}.leaflet-control-attribution:hover{white-space:normal}</style>"))
 for url, name in ((base["tiles"], "nền"), (base["labels"], "tên")):
     if url:
         folium.TileLayer(tiles=url, attr=base["attr"], max_zoom=19, max_native_zoom=base["native_zoom"],

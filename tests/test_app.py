@@ -178,6 +178,7 @@ def test_empty_result_after_blank_click_offers_a_way_back(app):
     app.session_state[app.session_state["_map_key"]] = {"last_clicked": {"lat": 21.0285, "lng": 105.8542}}
     app.run()  # Hà Nội: không có tin mẫu trong 50 km
     assert not app.exception and any("Không có tin nào" in w.value for w in app.warning)
+    assert [c.key for c in app.get("segmented_control")] == ["kieu", "nen"]  # nút kiểu nền không bị gỡ khi trang dừng
     next(b for b in app.button if b.label == "Bỏ chỗ tôi").click().run()
     assert app.text_input(key="olat").value == "" and len(listing_table(app)) > 0
 
