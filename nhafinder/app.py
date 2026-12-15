@@ -34,16 +34,16 @@ ss.setdefault("_v_map", 0)
 
 def new_map_key() -> None:
     ss["_v_map"] += 1
-    ss["_seen_dot"] = ss["_seen_blank"] = None
     ss["_map_key"] = f"map|{ss['_v_map']}"  # cũng khi trang dừng trước khi vẽ bản đồ (kết quả rỗng)
 
 
 # Nhấn chỗ trống trên bản đồ đặt «chỗ tôi». Phải làm trước khi ô nhập vĩ độ/kinh độ được vẽ,
 # vì Streamlit không cho gán giá trị ô nhập sau khi nó đã vẽ trong lượt chạy.
-map_event = ss.get(ss.get("_map_key", "map|0")) or {}
+read_key = ss.get("_map_key", "map|0")  # sự kiện «đã thấy» gắn với khóa, nên không bị xử lý lại khi khóa đã đổi trong lượt này
+map_event = ss.get(read_key) or {}
 blank_click = map_event.get("last_clicked")
-if blank_click and (blank_click["lat"], blank_click["lng"]) != ss.get("_seen_blank"):
-    ss["_seen_blank"] = (blank_click["lat"], blank_click["lng"])
+if blank_click and (read_key, blank_click["lat"], blank_click["lng"]) != ss.get("_seen_blank"):
+    ss["_seen_blank"] = (read_key, blank_click["lat"], blank_click["lng"])
     ss["olat"], ss["olon"] = f"{blank_click['lat']:.5f}", f"{blank_click['lng']:.5f}"
     ss["sel"] = dict(NOTHING)
     new_map_key()
@@ -212,8 +212,8 @@ ss.setdefault("_v_list", 0)
 pts = ranked.head(3000)
 
 obj = map_event.get("last_object_clicked")
-if obj and (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count")) != ss.get("_seen_dot"):
-    ss["_seen_dot"] = (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count"))
+if obj and (read_key, obj["lat"], obj["lng"]) != ss.get("_seen_dot"):
+    ss["_seen_dot"] = (read_key, obj["lat"], obj["lng"])
     hit = nearest_listing(pts, obj["lat"], obj["lng"])
     if hit is not None:
         sel = {"ward": (hit["province"], hit["ward"]), "cell": None, "lid": int(hit["listing_id"]), "via": "map"}
@@ -233,7 +233,6 @@ if keys:
                    "via": sel["via"] or "area"}
         elif sel["via"] == "area":
             sel = dict(NOTHING)
-            ss["_v_area"] += 1  # bảng khu về đủ dòng
         else:
             sel = {**sel, "cell": None}
         ss["_v_list"] += 1
@@ -338,7 +337,6 @@ with col_detail:
         else:
             detail_box(ranked[ranked["listing_id"] == sel["lid"]].iloc[0])
 
-ss["_keys"] = {"area": akey, "list": lkey, "map": map_key}
-ss["_map_key"] = map_key
+ss["_keys"] = {"area": akey, "list": lkey}
 ss["_area_ids"], ss["_list_ids"] = ids, lids
 ss["_seen_rows"] = {akey: default_area, lkey: default_list}

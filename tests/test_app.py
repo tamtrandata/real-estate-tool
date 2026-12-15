@@ -94,7 +94,7 @@ def click_dot(at, listing_id):
     con = db.connect(config.DB_PATH, read_only=True)
     lat, lon = con.execute("SELECT lat, lon FROM listings WHERE listing_id = ?", [listing_id]).fetchone()
     con.close()
-    at.session_state[at.session_state["_keys"]["map"]] = {"last_object_clicked": {"lat": lat, "lng": lon}}
+    at.session_state[at.session_state["_map_key"]] = {"last_object_clicked": {"lat": lat, "lng": lon}}
     at.run()
     assert not at.exception
 
@@ -141,6 +141,17 @@ def test_clicking_the_same_dot_again_after_clear_selects_it_again(app):
     assert app.session_state["sel"] == first
 
 
+def test_blank_click_after_repeating_the_same_dot_returns_to_whole_region(app):
+    target = app.session_state["_list_ids"][3]
+    click_dot(app, target)
+    click_dot(app, target)  # nhấn lại chấm đang chọn: lựa chọn không đổi nên khung bản đồ giữ sự kiện này
+    key = app.session_state["_map_key"]
+    app.session_state[key] = {**app.session_state[key], "last_clicked": {"lat": 10.7721, "lng": 106.698}}
+    app.run()
+    assert not app.exception and app.session_state["sel"]["ward"] is None
+    assert app.text_input(key="olat").value == "10.77210"
+
+
 def test_clicking_an_area_row_after_a_dot_keeps_the_ward_filtered_table(app):
     click_dot(app, app.session_state["_list_ids"][3])
     ward = app.session_state["sel"]["ward"]
@@ -156,13 +167,15 @@ def test_deselecting_an_area_row_chosen_from_whole_region_returns_to_whole_regio
     total = len(listing_table(app))
     select_rows(app, "area", [0])
     assert len(listing_table(app)) < total
+    table = app.session_state["_keys"]["area"]
     select_rows(app, "area", [])
+    assert app.session_state["_keys"]["area"] == table  # không dựng lại bảng, để giữ chỗ cuộn
     assert app.session_state["sel"] == {"ward": None, "cell": None, "lid": None, "via": None}
     assert len(listing_table(app)) == total
 
 
 def test_empty_result_after_blank_click_offers_a_way_back(app):
-    app.session_state[app.session_state["_keys"]["map"]] = {"last_clicked": {"lat": 21.0285, "lng": 105.8542}}
+    app.session_state[app.session_state["_map_key"]] = {"last_clicked": {"lat": 21.0285, "lng": 105.8542}}
     app.run()  # Hà Nội: không có tin mẫu trong 50 km
     assert not app.exception and any("Không có tin nào" in w.value for w in app.warning)
     next(b for b in app.button if b.label == "Bỏ chỗ tôi").click().run()
@@ -190,7 +203,7 @@ def test_clear_button_returns_to_whole_region(app):
 
 def test_clicking_blank_map_sets_my_location_and_clears_selection(app):
     select_rows(app, "area", [0])
-    app.session_state[app.session_state["_keys"]["map"]] = {"last_clicked": {"lat": 10.7721, "lng": 106.698}}
+    app.session_state[app.session_state["_map_key"]] = {"last_clicked": {"lat": 10.7721, "lng": 106.698}}
     app.run()
     assert not app.exception
     assert app.text_input(key="olat").value == "10.77210" and app.text_input(key="olon").value == "106.69800"
