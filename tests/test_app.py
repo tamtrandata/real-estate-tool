@@ -1,4 +1,5 @@
-"""Nguồn ý định: Xong khi 2, 3, 4, 5 qua trang Streamlit thật (AppTest), dữ liệu mẫu thật."""
+"""Nguồn ý định: Xong khi 2, 3, 4, 5 qua trang Streamlit thật (AppTest), dữ liệu mẫu thật; và yêu cầu một màn hình
+của TIND-9: không tab, nhấn bản đồ/dòng khu/dòng tin thì các phần khác đổi theo, nút kiểu bản đồ."""
 from pathlib import Path
 
 import pytest
@@ -27,9 +28,8 @@ def app(tmp_path, monkeypatch):
 
 
 def listing_table(at):
-    """Bảng «Từng tin» (bảng cuối); bảng trước đó là tin trong khu đang chọn."""
-    tables = [df.value for df in at.dataframe if "Giá (VND)" in df.value.columns and "Vì sao" in df.value.columns]
-    return tables[-1]
+    """Bảng «Từng tin»: có đủ cột trong dữ liệu dù trang chỉ hiện vài cột (column_order)."""
+    return next(df.value for df in at.dataframe if "Giá (VND)" in df.value.columns and "Vì sao" in df.value.columns)
 
 
 def area_table(at):
@@ -77,11 +77,98 @@ def test_missing_database_shows_how_to_update(tmp_path, monkeypatch):
     assert not at.exception and "Chưa có dữ liệu" in at.info[0].value
 
 
-def test_drilldown_table_has_every_listing_field(app):
-    ward_table = [df.value for df in app.dataframe if "Tin gốc" in df.value.columns]
-    assert len(ward_table) == 2  # bảng trong khu + bảng "Từng tin"
-    for t in ward_table:
-        assert {"Diện tích (m²)", "Giá/m² so với trung vị khu", "Sổ", "Tin gốc"} <= set(t.columns)
+def test_page_has_no_tabs_and_both_tables_share_the_screen(app):
+    assert len(app.tabs) == 0
+    assert len(app.dataframe) == 2  # khu vực + từng tin, cùng một màn hình
+    assert {"Giá/m² so với trung vị khu", "Sổ", "Tin gốc"} <= set(listing_table(app).columns)
+
+
+def select_rows(at, table, rows):
+    at.session_state[at.session_state["_keys"][table]] = {"selection": {"rows": rows, "columns": [], "cells": []}}
+    at.run()
+    assert not at.exception
+
+
+def click_dot(at, listing_id):
+    """Nhấn đúng tọa độ của tin, như streamlit-folium báo khi nhấn một chấm."""
+    con = db.connect(config.DB_PATH, read_only=True)
+    lat, lon = con.execute("SELECT lat, lon FROM listings WHERE listing_id = ?", [listing_id]).fetchone()
+    con.close()
+    at.session_state["map"] = {"last_object_clicked": {"lat": lat, "lng": lon}}
+    at.run()
+    assert not at.exception
+
+
+def detail_text(at):
+    return " ".join(m.value for m in at.markdown)
+
+
+def test_clicking_a_dot_selects_its_ward_and_updates_both_tables_and_detail(app):
+    full = listing_table(app)
+    target = app.session_state["_list_ids"][3]
+    assert app.session_state["sel"]["ward"] is None
+    row = full.iloc[3]
+    click_dot(app, target)
+    sel = app.session_state["sel"]
+    assert sel["ward"] == (row["Tỉnh"], row["Xã/phường"]) and sel["lid"] == target
+    ward_list = listing_table(app)
+    assert 0 < len(ward_list) < len(full)
+    assert (ward_list["Xã/phường"] == row["Xã/phường"]).all()
+    assert (area_table(app)["Xã/phường"] == row["Xã/phường"]).all()
+    assert row["Xã/phường"] in detail_text(app)
+
+
+def test_clicking_an_area_row_narrows_by_type_and_size_and_shows_best_listing(app):
+    select_rows(app, "area", [0])
+    cell = area_table(app).iloc[0]
+    sel = app.session_state["sel"]
+    assert sel["cell"] is not None and sel["ward"][1] == cell["Xã/phường"]
+    lst = listing_table(app)
+    assert len(lst) == cell["Số tin"]
+    assert set(lst["Loại"]) == {cell["Loại"]}
+    assert sel["lid"] == app.session_state["_list_ids"][0]  # tin điểm cao nhất của khu
+
+
+def test_clicking_a_listing_row_keeps_the_area_table_and_shows_that_listing(app):
+    areas_before = len(area_table(app))
+    select_rows(app, "list", [2])
+    sel = app.session_state["sel"]
+    row = listing_table(app).iloc[2]
+    assert sel["lid"] == app.session_state["_list_ids"][2] and sel["ward"] is None
+    assert len(area_table(app)) == areas_before
+    assert row["Vì sao"] in detail_text(app)
+
+
+def test_clear_button_returns_to_whole_region(app):
+    total = len(listing_table(app))
+    select_rows(app, "area", [0])
+    assert len(listing_table(app)) < total
+    next(b for b in app.button if b.key == "clear_btn").click().run()
+    assert app.session_state["sel"] == {"ward": None, "cell": None, "lid": None}
+    assert len(listing_table(app)) == total
+
+
+def test_clicking_blank_map_sets_my_location_and_clears_selection(app):
+    select_rows(app, "area", [0])
+    app.session_state["map"] = {"last_clicked": {"lat": 10.7721, "lng": 106.698}}
+    app.run()
+    assert not app.exception
+    assert app.text_input(key="olat").value == "10.77210" and app.text_input(key="olon").value == "106.69800"
+    assert app.session_state["sel"]["ward"] is None
+
+
+def test_map_style_defaults_and_follows_query_params(app):
+    assert app.query_params["kieu"] == "ve_tinh" and app.query_params["nen"] == "sang"
+    assert app.session_state["kieu"] == "ve_tinh" and app.session_state["nen"] == "sang"
+
+
+def test_map_style_is_read_from_the_address_on_reload(app):
+    fresh = AppTest.from_file(APP, default_timeout=60)
+    fresh.query_params["kieu"] = "duong_xa"
+    fresh.query_params["nen"] = "toi"
+    fresh.run()
+    assert not fresh.exception
+    assert fresh.session_state["kieu"] == "duong_xa" and fresh.session_state["nen"] == "toi"
 
 
 def band_warnings(at):

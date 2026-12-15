@@ -14,6 +14,16 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requi
 .venv/bin/python -m pytest tests
 ```
 
+## Trang một màn hình
+
+Bản đồ, xếp hạng khu vực, bảng từng tin và ô chi tiết nằm chung một màn hình (không có tab) và đổi theo nhau:
+nhấn một chấm trên bản đồ chọn cả xã/phường đó; nhấn một dòng khu vực thu hẹp theo loại và diện tích; nhấn một dòng tin
+khoanh chấm và hiện lý do điểm; nhấn chỗ trống trên bản đồ đặt «chỗ tôi» (điền vĩ độ/kinh độ ở thanh bên) và về cả vùng;
+nút «Bỏ chọn» cũng về cả vùng. Nút **Đường xá/Vệ tinh** và **Sáng/Tối** đổi nền bản đồ (Sáng/Tối tắt khi xem vệ tinh);
+lựa chọn nằm trong địa chỉ trang (`?kieu=duong_xa|ve_tinh&nen=sang|toi`), mặc định Vệ tinh · Sáng.
+Nền bản đồ là ảnh ô miễn phí của Esri (cần ghi nguồn, đã ghi dưới bản đồ); ảnh ô CARTO nay đòi khóa API nên không dùng.
+Nút Sáng/Tối chỉ đổi bản đồ; nền trang theo cài đặt Streamlit (⋮ → Settings → Theme).
+
 Cập nhật **chỉ chạy khi bạn gọi** (dòng lệnh hoặc nút trong trang); không có tác vụ chạy ngầm.
 
 ## Cách chấm

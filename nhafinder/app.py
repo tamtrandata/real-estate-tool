@@ -6,18 +6,35 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import folium
 import pandas as pd
-import pydeck as pdk
 import streamlit as st
+from streamlit_folium import st_folium
 
 from nhafinder import db
 from nhafinder.config import DB_PATH, TYPE_LABEL
 from nhafinder.normalize import LEGAL_LABEL, PROVINCES_34
 from nhafinder.score import compute
 from nhafinder.update import run_update
-from nhafinder.view import filter_listings, rank_cells, rank_listings
+from nhafinder.view import (STYLE_LABEL, STYLE_VALUES, basemap, filter_listings, narrow, nearest_listing,
+                            parse_style, rank_cells, rank_listings, score_color)
 
 st.set_page_config(page_title="Tìm nơi mua theo ngân sách", layout="wide")
+st.markdown("<style>.block-container{padding-top:2.6rem;padding-bottom:0.3rem}</style>", unsafe_allow_html=True)
+
+ss = st.session_state
+NOTHING = {"ward": None, "cell": None, "lid": None}
+
+# Nhấn chỗ trống trên bản đồ đặt «chỗ tôi». Phải làm trước khi ô nhập vĩ độ/kinh độ được vẽ,
+# vì Streamlit không cho gán giá trị ô nhập sau khi nó đã vẽ trong lượt chạy.
+map_event = ss.get("map") or {}
+blank_click = map_event.get("last_clicked")
+if blank_click and (blank_click["lat"], blank_click["lng"]) != ss.get("_seen_blank"):
+    ss["_seen_blank"] = (blank_click["lat"], blank_click["lng"])
+    ss["olat"], ss["olon"] = f"{blank_click['lat']:.5f}", f"{blank_click['lng']:.5f}"
+    ss["sel"] = dict(NOTHING)
+    ss["_v_area"] = ss.get("_v_area", 0) + 1
+    ss["_v_list"] = ss.get("_v_list", 0) + 1
 
 
 @st.cache_data(show_spinner="Đang chấm điểm ...")
@@ -108,8 +125,7 @@ with st.sidebar:
         st.session_state["updating"] = False
         st.cache_data.clear()
 
-st.title("Tìm nơi tiềm năng mua đất, nhà, chung cư theo ngân sách")
-st.caption("Gợi ý nơi nên đi xem, không phải lời khuyên đầu tư. Giá là giá rao, chưa tính thuế phí và mặc cả.")
+st.markdown("##### Tìm nơi tiềm năng mua đất, nhà, chung cư theo ngân sách")
 
 loaded = load_scored(db_stamp())
 if loaded is None:
@@ -134,54 +150,172 @@ share = liq_pct / 100
 ranked = rank_listings(inband, share)
 cells = rank_cells(scored, inband, share)
 
-m1, m2, m3 = st.columns(3)
-m1.metric("Tin trong khoảng giá", f"{len(inband):,}")
-m2.metric("Khu vực", f"{len(cells):,}")
-m3.metric("Lần cập nhật gần nhất", last_update.strftime("%d/%m %H:%M") if last_update else "chưa có")
 
-tab_areas, tab_list, tab_map = st.tabs(["Xếp hạng khu vực", "Từng tin", "Bản đồ"])
+ARE_COLS = ["Điểm", "Xã/phường", "Loại", "Diện tích", "Số tin"]
+LIST_COLS = ["Điểm", "Giá (VND)", "Diện tích (m²)", "Loại", "Xã/phường"]
 
-with tab_areas:
-    if cells.empty:
-        st.warning("Không có khu vực nào trong bộ lọc.")
-    else:
-        view = pd.DataFrame({
-            "Điểm": cells["score"].round(1),
-            "Thanh khoản": cells["liquidity"].round(1),
-            "Cho thuê": cells["rental"].round(1).astype(str) + cells["rent_estimate"].map({True: " (ước lượng)", False: ""}),
-            "Độ tin cậy": cells["confidence"],
-            "Tỉnh": cells["province"], "Xã/phường": cells["ward"],
-            "Loại": cells["ptype"].map(TYPE_LABEL), "Diện tích": cells["bucket"],
-            "Số tin": cells["n_in_band"], "Vì sao": cells["why"],
-        })
-        st.dataframe(view, hide_index=True, width="stretch")
-        labels = [f"{r.ward}, {r.province} · {TYPE_LABEL[r.ptype]} · {r.bucket}" for r in cells.itertuples()]
-        pick = st.selectbox("Xem tin trong khu", labels, key="cell_pick")
-        r = cells.iloc[labels.index(pick)]
-        sub = ranked[(ranked["province"] == r["province"]) & (ranked["ward"] == r["ward"])
-                     & (ranked["ptype"] == r["ptype"]) & (ranked["bucket"] == r["bucket"])]
-        st.write(f"**{len(sub)} tin** trong khu này, xếp theo điểm.")
-        st.dataframe(listing_view(sub), hide_index=True, width="stretch", column_config=LISTING_COLUMNS)
 
-with tab_list:
-    if ranked.empty:
-        st.warning("Không có tin nào trong bộ lọc.")
-    else:
-        st.dataframe(listing_view(ranked), hide_index=True, width="stretch", column_config=LISTING_COLUMNS)
+def area_view(cells: pd.DataFrame) -> pd.DataFrame:
+    return pd.DataFrame({
+        "Điểm": cells["score"].round(1),
+        "Thanh khoản": cells["liquidity"].round(1),
+        "Cho thuê": cells["rental"].round(1).astype(str) + cells["rent_estimate"].map({True: " (ước lượng)", False: ""}),
+        "Độ tin cậy": cells["confidence"],
+        "Tỉnh": cells["province"], "Xã/phường": cells["ward"],
+        "Loại": cells["ptype"].map(TYPE_LABEL), "Diện tích": cells["bucket"],
+        "Số tin": cells["n_in_band"], "Vì sao": cells["why"],
+    })
 
-with tab_map:
-    if ranked.empty:
-        st.warning("Không có tin nào để vẽ.")
-    else:
-        pts = ranked.head(3000).copy()
-        pts["red"] = (255 * (1 - pts["score"] / 100)).astype(int)
-        pts["green"] = (255 * pts["score"] / 100).astype(int)
-        pts["tip"] = (pts["ward"] + ", " + pts["province"] + " — điểm " + pts["score"].round(0).astype(int).astype(str)
-                      + " — " + (pts["price"] / 1e6).round(0).astype(int).astype(str) + " triệu")
-        layer = pdk.Layer("ScatterplotLayer", data=pts[["lon", "lat", "red", "green", "tip"]],
-                          get_position="[lon, lat]", get_fill_color="[red, green, 60, 190]",
-                          get_radius=300, radius_min_pixels=4, pickable=True)
-        view_state = pdk.ViewState(latitude=float(pts["lat"].mean()), longitude=float(pts["lon"].mean()),
-                                   zoom=5 if len(pts["province"].unique()) > 3 else 9)
-        st.pydeck_chart(pdk.Deck(layers=[layer], initial_view_state=view_state, tooltip={"text": "{tip}"}))
-        st.caption("Xanh = điểm cao, đỏ = điểm thấp.")
+
+def rows_of(key: str):
+    state = ss.get(key)
+    return list(state["selection"]["rows"]) if state else None
+
+
+def detail_box(r) -> None:
+    st.markdown(f"**{r['ward']}, {r['province']}** · {TYPE_LABEL[r['ptype']]} · {r['size']:.0f} m² · {fmt_money(r['price'])}")
+    st.markdown(f"Điểm **{r['score']:.1f}** (thanh khoản {r['liquidity']:.1f} · cho thuê {r['rental']:.1f}) · "
+                f"độ tin cậy {r['confidence']} · sổ {LEGAL_LABEL.get(r['legal'], r['legal'])} · "
+                f"giá/m² {r['vs_median']:+.0%} so với trung vị khu")
+    st.write(r["why"])
+    st.link_button("Mở tin gốc", r["url"])
+
+
+if ranked.empty or cells.empty:
+    st.warning("Không có tin nào trong bộ lọc.")
+    st.stop()
+
+# --- Trạng thái chọn: xã/phường, ô (loại, diện tích) và tin; mọi nguồn nhấn đều ghi vào đây ---
+fsig = str((int(budget), tol, tuple(ptypes), tuple(provinces), origin, max_km if origin else None, liq_pct))
+if ss.get("_fsig") != fsig:  # đổi bộ lọc thì lựa chọn cũ có thể không còn tồn tại
+    ss.update(_fsig=fsig, sel=dict(NOTHING), _v_area=ss.get("_v_area", 0) + 1, _v_list=ss.get("_v_list", 0) + 1)
+sel = ss.setdefault("sel", dict(NOTHING))
+ss.setdefault("_v_area", 0)
+ss.setdefault("_v_list", 0)
+pts = ranked.head(3000)
+
+obj = map_event.get("last_object_clicked")
+if obj and (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count")) != ss.get("_seen_dot"):
+    ss["_seen_dot"] = (obj["lat"], obj["lng"], map_event.get("last_object_clicked_count"))
+    hit = nearest_listing(pts, obj["lat"], obj["lng"])
+    if hit is not None:
+        sel = {"ward": (hit["province"], hit["ward"]), "cell": None, "lid": int(hit["listing_id"])}
+        ss["_v_area"] += 1
+        ss["_v_list"] += 1
+
+keys = ss.get("_keys")
+if keys:
+    seen = ss.get("_seen_rows", {})
+    a_rows = rows_of(keys["area"])
+    l_rows = rows_of(keys["list"])
+    if a_rows is not None and a_rows != seen.get(keys["area"]):
+        if a_rows:
+            p_, w_, t_, b_ = ss["_area_ids"][a_rows[0]]
+            top = narrow(ranked, (p_, w_), (t_, b_))
+            sel = {"ward": (p_, w_), "cell": (t_, b_), "lid": int(top["listing_id"].iloc[0]) if len(top) else None}
+        else:
+            sel = {**sel, "cell": None}
+        ss["_v_area"] += 1
+        ss["_v_list"] += 1
+    elif l_rows is not None and l_rows != seen.get(keys["list"]):
+        sel = {**sel, "lid": ss["_list_ids"][l_rows[0]] if l_rows else None}
+
+if st.session_state.pop("_clear", False):
+    sel = dict(NOTHING)
+    ss["_v_area"] += 1
+    ss["_v_list"] += 1
+# Lựa chọn trỏ tới thứ không còn trong dữ liệu thì bỏ.
+if sel["ward"] is not None and narrow(ranked, sel["ward"], sel["cell"]).empty:
+    sel = dict(NOTHING)
+if sel["lid"] is not None and sel["lid"] not in set(ranked["listing_id"]):
+    sel = {**sel, "lid": None}
+ss["sel"] = sel
+
+# --- Đầu trang: kiểu bản đồ, trạng thái đang xem ---
+style = parse_style(st.query_params)
+ss.setdefault("kieu", style["kieu"])
+ss.setdefault("nen", style["nen"])
+c_kieu, c_nen, c_now, c_clear = st.columns([3, 2.6, 5, 1.9], vertical_alignment="bottom")
+kieu = c_kieu.segmented_control("Kiểu bản đồ", STYLE_VALUES["kieu"], format_func=STYLE_LABEL.get,
+                                key="kieu", selection_mode="single",
+                                label_visibility="collapsed") or style["kieu"]
+nen = c_nen.segmented_control("Nền", STYLE_VALUES["nen"], format_func=STYLE_LABEL.get, key="nen",
+                              selection_mode="single",
+                              label_visibility="collapsed", disabled=kieu == "ve_tinh") or style["nen"]
+st.query_params["kieu"], st.query_params["nen"] = kieu, nen
+where = "cả vùng"
+if sel["ward"]:
+    where = f"{sel['ward'][1]}, {sel['ward'][0]}"
+    if sel["cell"]:
+        where += f" · {TYPE_LABEL[sel['cell'][0]]} · {sel['cell'][1]}"
+c_now.markdown(f"Đang xem: **{where}**  \n"
+               f"<small>{len(inband):,} tin · {len(cells):,} khu vực · cập nhật "
+               f"{last_update.strftime('%d/%m %H:%M') if last_update else 'chưa có'}</small>", unsafe_allow_html=True)
+if c_clear.button("✕ Bỏ chọn", key="clear_btn", disabled=sel == NOTHING):
+    ss["_clear"] = True
+    st.rerun()
+
+# --- Bản đồ ---
+in_sel = narrow(pts, sel["ward"], sel["cell"])
+chosen_ids = set(in_sel["listing_id"])
+base = basemap(kieu, nen)
+fmap = folium.Map(tiles=None, prefer_canvas=True, zoom_control=True, control_scale=True)
+for url, name in ((base["tiles"], "nền"), (base["labels"], "tên")):
+    if url:
+        folium.TileLayer(tiles=url, attr=base["attr"], max_zoom=19, max_native_zoom=base["native_zoom"],
+                         name=name).add_to(fmap)
+dimmed = sel["ward"] is not None
+for r in pts.itertuples():
+    on = r.listing_id in chosen_ids or not dimmed
+    here = r.listing_id == sel["lid"]
+    folium.CircleMarker(
+        (r.lat, r.lon), radius=9 if here else 5, weight=3 if here else (1 if on else 0),
+        color="#2563eb" if here else "#ffffff", fill=True,
+        fill_color=score_color(r.score) if on else "#8a8a8a", fill_opacity=0.9 if on else 0.25,
+        bubblingMouseEvents=False,
+        tooltip=f"{r.ward}, {r.province} — điểm {r.score:.0f} — {r.price / 1e6:.0f} triệu",
+    ).add_to(fmap)
+if origin:
+    folium.Marker(origin, tooltip="Chỗ tôi", icon=folium.Icon(color="blue", icon="home")).add_to(fmap)
+shown = in_sel if dimmed else pts
+fmap.fit_bounds([[shown["lat"].min(), shown["lon"].min()], [shown["lat"].max(), shown["lon"].max()]],
+                padding=(30, 30), max_zoom=15)
+st_folium(fmap, key="map", height=300, use_container_width=True,
+          returned_objects=["last_clicked", "last_object_clicked"])
+st.caption("Xanh = điểm cao, đỏ = điểm thấp · nhấn chấm: chọn xã/phường · nhấn chỗ trống: đặt «chỗ tôi»")
+
+# --- Hai bảng và ô chi tiết ---
+col_area, col_list, col_detail = st.columns([5, 5, 4])
+area_cells = cells if not (sel["ward"] and sel["cell"] is None) else cells[
+    (cells["province"] == sel["ward"][0]) & (cells["ward"] == sel["ward"][1])]
+area_cells = area_cells.reset_index(drop=True)
+ids = [tuple(x) for x in area_cells[["province", "ward", "ptype", "bucket"]].itertuples(index=False)]
+default_area = [ids.index(sel["ward"] + sel["cell"])] if sel["cell"] and sel["ward"] + sel["cell"] in ids else []
+akey = f"area|{ss['_v_area']}"
+with col_area:
+    st.caption("Xếp hạng khu vực")
+    st.dataframe(area_view(area_cells), hide_index=True, width="stretch", height=270, key=akey,
+                 column_order=ARE_COLS, on_select="rerun", selection_mode="single-row",
+                 selection_default={"selection": {"rows": default_area, "columns": []}})
+
+lst = narrow(ranked, sel["ward"], sel["cell"]).reset_index(drop=True)
+lids = [int(x) for x in lst["listing_id"]]
+default_list = [lids.index(sel["lid"])] if sel["lid"] in lids else []
+lkey = f"list|{ss['_v_list']}"
+with col_list:
+    st.caption(f"Từng tin · {len(lst):,}")
+    st.dataframe(listing_view(lst), hide_index=True, width="stretch", height=270, key=lkey,
+                 column_config=LISTING_COLUMNS, column_order=LIST_COLS, on_select="rerun", selection_mode="single-row",
+                 selection_default={"selection": {"rows": default_list, "columns": []}})
+
+with col_detail:
+    st.caption("Chi tiết")
+    with st.container(height=270, border=False):
+        if sel["lid"] is None:
+            st.info("Nhấn một chấm trên bản đồ, một dòng khu vực hoặc một dòng tin để xem lý do điểm.")
+        else:
+            detail_box(ranked[ranked["listing_id"] == sel["lid"]].iloc[0])
+
+ss["_keys"] = {"area": akey, "list": lkey}
+ss["_area_ids"], ss["_list_ids"] = ids, lids
+ss["_seen_rows"] = {akey: default_area, lkey: default_list}

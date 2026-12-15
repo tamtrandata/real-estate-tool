@@ -47,3 +47,43 @@ def test_moving_the_slider_reorders_listings_and_areas(scored):
     a = view.rank_cells(scored, inband, 1.0)[["ward", "ptype", "bucket"]].values.tolist()
     b = view.rank_cells(scored, inband, 0.0)[["ward", "ptype", "bucket"]].values.tolist()
     assert a != b
+
+
+# Nguồn ý định: TIND-9 (một màn hình; nút đường xá/vệ tinh và sáng/tối; nhấn chấm chọn cả xã/phường).
+
+def test_style_defaults_and_ignores_unknown_values():
+    assert view.parse_style({}) == {"kieu": "ve_tinh", "nen": "sang"}
+    assert view.parse_style({"kieu": "duong_xa", "nen": "toi"}) == {"kieu": "duong_xa", "nen": "toi"}
+    assert view.parse_style({"kieu": "hai_quan", "nen": "xam"}) == {"kieu": "ve_tinh", "nen": "sang"}
+
+
+def test_basemap_differs_by_style_and_satellite_ignores_light_dark():
+    road_light, road_dark = view.basemap("duong_xa", "sang"), view.basemap("duong_xa", "toi")
+    assert road_light["tiles"] != road_dark["tiles"] and "Dark" in road_dark["tiles"]
+    sat = view.basemap("ve_tinh", "toi")
+    assert sat == view.basemap("ve_tinh", "sang") and "World_Imagery" in sat["tiles"] and sat["labels"]
+
+
+def test_narrow_keeps_only_the_chosen_ward_and_cell(scored):
+    ranked = view.rank_listings(view.filter_listings(scored.listings, 1_000_000_000), 0.5)
+    cells_per_ward = ranked.groupby(["province", "ward"]).apply(lambda g: len(g[["ptype", "bucket"]].drop_duplicates()))
+    ward = cells_per_ward[cells_per_ward > 1].index[0]  # xã/phường có nhiều ô, để thu hẹp theo ô thấy được
+    first = ranked[(ranked["province"] == ward[0]) & (ranked["ward"] == ward[1])].iloc[0]
+    in_ward = view.narrow(ranked, ward, None)
+    assert (in_ward["ward"] == ward[1]).all()
+    in_cell = view.narrow(ranked, ward, (first["ptype"], first["bucket"]))
+    assert 1 <= len(in_cell) < len(in_ward)
+    assert (in_cell["ptype"] == first["ptype"]).all() and (in_cell["bucket"] == first["bucket"]).all()
+    assert len(view.narrow(ranked, None, None)) == len(ranked)
+
+
+def test_nearest_listing_finds_the_clicked_dot_and_ignores_far_clicks(scored):
+    ranked = view.rank_listings(view.filter_listings(scored.listings, 1_000_000_000), 0.5)
+    target = ranked.iloc[5]
+    hit = view.nearest_listing(ranked, target["lat"], target["lon"])
+    assert hit["lat"] == target["lat"] and hit["lon"] == target["lon"]
+    assert view.nearest_listing(ranked, 21.0285, 105.8542) is None  # Hà Nội, xa mọi tin mẫu ở TP.HCM
+
+
+def test_score_color_runs_red_to_green():
+    assert view.score_color(0) == "#ff003c" and view.score_color(100) == "#00ff3c"

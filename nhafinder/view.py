@@ -42,3 +42,62 @@ def rank_cells(scored: Scored, listings_in_band: pd.DataFrame, liquidity_share: 
     out = scored.cells.merge(n, on=key)
     out["score"] = weighted(out, liquidity_share)
     return out.sort_values("score", ascending=False)
+
+
+# --- Chọn trên một màn hình: các hàm thuần để trang và kiểm thử dùng chung ---
+
+CELL_KEY = ["province", "ward", "ptype", "bucket"]
+
+STYLE_DEFAULT = {"kieu": "ve_tinh", "nen": "sang"}  # mặc định chốt khi duyệt kế hoạch
+STYLE_VALUES = {"kieu": ("duong_xa", "ve_tinh"), "nen": ("sang", "toi")}
+STYLE_LABEL = {"duong_xa": "Đường xá", "ve_tinh": "Vệ tinh", "sang": "☀ Sáng", "toi": "☾ Tối"}
+
+ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/%s/MapServer/tile/{z}/{y}/{x}"
+ESRI_ATTR = "Tiles © Esri — Source: Esri, Maxar, Earthstar Geographics, and the GIS User Community"
+
+
+def parse_style(params) -> dict:
+    """Đọc kiểu bản đồ từ query params; giá trị lạ hoặc thiếu thì dùng mặc định."""
+    out = dict(STYLE_DEFAULT)
+    for k, allowed in STYLE_VALUES.items():
+        if params.get(k) in allowed:
+            out[k] = params.get(k)
+    return out
+
+
+def basemap(kieu: str, nen: str) -> dict:
+    """Lớp nền Leaflet: `tiles` là lớp gốc, `labels` là lớp tên địa danh phủ lên.
+    Vệ tinh không có bản sáng/tối nên bỏ qua `nen`. Nền đường xá dùng ảnh ô của Esri vì ảnh ô CARTO
+    (rastertiles/*, dark_all) nay trả ảnh chữ «API KEY REQUIRED»; `native_zoom` là mức phóng cuối có ảnh thật."""
+    if kieu == "ve_tinh":
+        return {"tiles": ESRI % "World_Imagery", "labels": ESRI % "Reference/World_Boundaries_and_Places",
+                "attr": ESRI_ATTR, "native_zoom": 19}
+    if nen == "toi":
+        return {"tiles": ESRI % "Canvas/World_Dark_Gray_Base", "labels": ESRI % "Canvas/World_Dark_Gray_Reference",
+                "attr": ESRI_ATTR, "native_zoom": 16}
+    return {"tiles": ESRI % "World_Street_Map", "labels": None, "attr": ESRI_ATTR, "native_zoom": 19}
+
+
+def narrow(ranked: pd.DataFrame, ward: tuple[str, str] | None, cell: tuple[str, str] | None) -> pd.DataFrame:
+    """Tin của xã/phường (tỉnh, xã) đã chọn, thu hẹp thêm theo (loại, nhóm diện tích) nếu có."""
+    out = ranked
+    if ward is not None:
+        out = out[(out["province"] == ward[0]) & (out["ward"] == ward[1])]
+        if cell is not None:
+            out = out[(out["ptype"] == cell[0]) & (out["bucket"] == cell[1])]
+    return out
+
+
+def nearest_listing(pts: pd.DataFrame, lat: float, lon: float, max_km: float = 1.0):
+    """Tin gần điểm nhấn nhất (cùng tọa độ thì tin điểm cao nhất vì `pts` đã xếp theo điểm); None nếu xa quá max_km."""
+    if pts.empty:
+        return None
+    d = haversine_km(lat, lon, pts["lat"].to_numpy(), pts["lon"].to_numpy())
+    i = int(np.argmin(d))  # argmin lấy dòng đầu khi bằng nhau
+    return pts.iloc[i] if d[i] <= max_km else None
+
+
+def score_color(score: float) -> str:
+    """Xanh = điểm cao, đỏ = điểm thấp (cùng màu cũ của bản đồ)."""
+    s = min(max(float(score), 0.0), 100.0)
+    return "#%02x%02x3c" % (int(255 * (1 - s / 100)), int(255 * s / 100))
