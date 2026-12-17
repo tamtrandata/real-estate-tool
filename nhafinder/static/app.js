@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const tileUrl = JSON.parse($('tile-url').textContent);
+const tileUrl = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 const money = n => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
 const key = a => JSON.stringify([a.province, a.ward, a.ptype, a.bucket]);
 let data = {listings: [], bands: [], updated: null}, selectedWard = null, selectedArea = null, selectedListing = null;
@@ -118,12 +118,25 @@ async function poll() {
   } catch { $('progress').textContent = 'Không đọc được tiến độ cập nhật.'; }
 }
 function init() {
+  const params = new URLSearchParams(location.search);
+  $('theme').value = params.get('nen') === 'toi' ? 'toi' : 'sang';
+  const setTheme = () => {
+    document.getElementById('map').classList.toggle('map-dark', $('theme').value === 'toi');
+    const query = new URLSearchParams(location.search); query.set('nen', $('theme').value);
+    history.replaceState(null, '', '?' + query);
+  };
+  setTheme();
+  $('theme').addEventListener('change', setTheme);
   map = L.map('map', {preferCanvas: true}).setView([16.1,107.8], 5); markers = L.layerGroup().addTo(map);
   const tile = L.tileLayer(tileUrl, {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'});
   tile.on('tileerror', () => { $('map-error').hidden = false; });
   tile.addTo(map);
   map.on('click', e => { $('lat').value = e.latlng.lat.toFixed(5); $('lon').value = e.latlng.lng.toFixed(5); selectedWard = selectedArea = selectedListing = null; render(); });
   for (const e of document.querySelectorAll('.filters input,.filters select')) e.addEventListener('change', () => { selectedWard = selectedArea = selectedListing = null; render(); });
+  $('clear-province').onclick = () => {
+    for (const option of $('province').options) option.selected = false;
+    selectedWard = selectedArea = selectedListing = null; render();
+  };
   $('clear').onclick = () => { selectedWard = selectedArea = selectedListing = null; render(); };
   $('clear-origin').onclick = () => { $('lat').value = $('lon').value = ''; selectedWard = selectedArea = selectedListing = null; render(); };
   $('update').onclick = async () => {

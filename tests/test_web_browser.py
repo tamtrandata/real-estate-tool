@@ -68,14 +68,19 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
             assert page.locator('#listing-count').inner_text() != '(273)'
             assert 'Giá rao' in page.locator('#detail').inner_text()
             page.locator('#clear').click()
+            page.locator('#theme').select_option('toi')
+            assert page.locator('#map').evaluate("el => el.classList.contains('map-dark')")
             page.reload(wait_until='domcontentloaded')
             page.get_by_text('273 tin', exact=False).first.wait_for()
+            assert page.locator('#theme').input_value() == 'toi'
+            assert page.locator('#map').evaluate("el => el.classList.contains('map-dark')")
             assert page.locator('.leaflet-control-attribution').get_by_text('OpenStreetMap contributors').is_visible()
             page.locator('#province').select_option(label='Hà Nội')
             assert page.locator('#empty').is_visible()
             page.locator('#province').select_option(label=['TP Hồ Chí Minh', 'Tây Ninh'])
             assert page.locator('#listing-count').inner_text() == '(265)'
-            page.locator('#province').select_option([])
+            page.get_by_role('button', name='Cả nước').click()
+            assert page.locator('#listing-count').inner_text() == '(273)'
             page.locator('#budget').fill('820000000')
             page.locator('#budget').dispatch_event('change')
             assert page.locator('#band').inner_text() == '656.000.000 đ – 984.000.000 đ'

@@ -16,7 +16,7 @@ Mở <http://127.0.0.1:8501>. Máy chủ chỉ lắng nghe trên máy này. Lệ
 
 Nhập ngân sách và biên độ (mặc định ±20%), chọn loại hình, tỉnh/thành và khoảng cách từ «chỗ tôi». Bản đồ, bảng khu vực, bảng tin và chi tiết nằm trên cùng một trang. Chọn một điểm, một khu hoặc một tin; bấm bản đồ ở chỗ trống để đặt vị trí, dùng **Bỏ chọn** hoặc **Bỏ chỗ tôi** để quay lại. Các bảng có thể dùng bằng bàn phím.
 
-Nền bản đồ đường xá dùng ô chuẩn OpenStreetMap và ghi nguồn trên bản đồ. Nền này không có ảnh vệ tinh hay chế độ tối. Trình duyệt gửi vùng bản đồ đang xem và địa chỉ IP tới máy chủ ô OpenStreetMap; tin rao không được gửi trong yêu cầu đó. Nếu ảnh nền không tải, danh sách và điểm tin vẫn dùng được. Ứng dụng chỉ tải ô trong vùng đang xem và dùng bộ nhớ đệm mặc định của trình duyệt.
+Nền bản đồ đường xá dùng ô chuẩn OpenStreetMap và ghi nguồn trên bản đồ. Nền này không có ảnh vệ tinh; chế độ Sáng/Tối thay đổi màu lớp nền và được giữ khi tải lại. Trình duyệt gửi vùng bản đồ đang xem và địa chỉ IP tới máy chủ ô OpenStreetMap; tin rao không được gửi trong yêu cầu đó. Nếu ảnh nền không tải, danh sách và điểm tin vẫn dùng được. Ứng dụng chỉ tải ô trong vùng đang xem và dùng bộ nhớ đệm mặc định của trình duyệt.
 
 Trang hiển thị giá rao, số tin, thời điểm cập nhật và cảnh báo khi khoảng giá chưa được quét đầy đủ. Giá rao không chứng minh giao dịch, khả năng tăng giá hay thanh khoản. Chưa đủ bằng chứng thì trang không đưa điểm hoặc kết luận đầu tư. Thông tin giấy tờ là thông tin người đăng khai, cần kiểm tra độc lập.
 

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import math
-import os
 import threading
 from pathlib import Path
 
@@ -42,7 +41,6 @@ async def local_only(request: Request, call_next):
 def index(request: Request):
     return templates.TemplateResponse(request=request, name='index.html', context={
         'provinces': PROVINCES_34, 'types': TYPE_LABEL,
-        'tile_url': os.environ.get('NHAFINDER_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
     })
 
 
