@@ -357,6 +357,33 @@ def test_infrastructure_never_fills_in_for_missing_price_or_resale_evidence(pric
     assert profile.verdict(price, resale, access) == expected
 
 
+def test_editing_the_official_file_takes_effect_without_a_restart(tmp_path, monkeypatch):
+    path = tmp_path / "infra_official.json"
+    monkeypatch.setattr(profile, "INFRA_PATH", path)
+    path.write_text(json.dumps({"projects": [METRO]}), encoding="utf-8")
+    assert profile.official_projects()[0]["milestone"] == METRO["milestone"]
+    path.write_text(json.dumps({"projects": [{**METRO, "milestone": "2034-12-31"}]}), encoding="utf-8")
+    assert profile.official_projects()[0]["milestone"] == "2034-12-31"
+
+
+@pytest.mark.parametrize(("tier", "growth", "resale", "label"), [
+    ("weak_resale", "basis", "insufficient", "Tăng giá có cơ sở, thiếu dữ liệu bán lại"),
+    ("weak_resale", "basis", "no_clear", "Yếu vế bán lại"),
+    ("weak_growth", "insufficient", "favorable", "Bán lại thuận, thiếu dữ liệu giá"),
+    ("weak_growth", "not_above", "favorable", "Yếu vế tăng giá"),
+    ("weak_growth", "signal", "favorable", "Yếu vế tăng giá"),
+])
+def test_a_side_is_called_weak_only_when_it_was_measured(tier, growth, resale, label):
+    assert profile.tier_label(tier, growth, resale) == label
+
+
+def test_profiles_cover_only_groups_with_a_listing_in_the_asked_band(path):
+    two_periods(path, 20, 20)
+    response = TestClient(web.app, base_url="http://localhost:8501").get(
+        "/api/profiles", params={"lo": 1_000_000_000, "hi": 1_200_000_000})
+    assert [json.loads(k)[1] for k in response.json()["profiles"]] == [SEG_WARD]
+
+
 def test_changing_the_horizon_changes_the_reading_and_not_the_observations(path):
     def at_station(listings):
         return [{**ad, "latitude": NEAR_HOA_HUNG[0], "longitude": NEAR_HOA_HUNG[1] + i * 0.0002}
@@ -389,7 +416,7 @@ def test_a_database_from_before_scans_were_recorded_still_serves_profiles(path):
     con.execute("DROP TABLE scan_listings")
     con.close()
     result = read()
-    assert result["price"]["reasons"] == ["Chưa có đợt quét đầy đủ nào được lưu cho loại và khoảng giá này (0/3 đợt)."]
+    assert result["price"]["reasons"] == ["Chưa có đợt quét đầy đủ nào được lưu cho loại và khoảng giá này (0/2 kỳ 90 ngày có đợt quét)."]
     assert result["resale"]["reasons"] == ["Mới có 0/3 đợt quét đầy đủ cùng loại và khoảng giá."]
 
 

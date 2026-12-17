@@ -9,7 +9,6 @@ from __future__ import annotations
 import calendar
 import json
 from datetime import date, timedelta
-from functools import lru_cache
 from statistics import median
 
 import pandas as pd
@@ -80,7 +79,6 @@ def add_years(day: date, years: int) -> date:
     return day.replace(year=year, day=min(day.day, calendar.monthrange(year, day.month)[1]))
 
 
-@lru_cache(maxsize=1)
 def official_projects() -> list[dict]:
     return json.loads(INFRA_PATH.read_text(encoding="utf-8"))["projects"]
 
@@ -154,11 +152,11 @@ class History:
         band = (lo, hi) if (lo, hi) in bands.index else bands.idxmax()
         s = s[(s.band_lo == band[0]) & (s.band_hi == band[1])]
         s = s.sort_values("scan_id").drop_duplicates("scan_date", keep="last")
-        return Scope(int(band[0]), int(band[1]), s, self)
+        return Scope(ptype, int(band[0]), int(band[1]), s, self)
 
 
 class Scope:
-    def __init__(self, lo: int, hi: int, scans: pd.DataFrame, history: History):
+    def __init__(self, ptype: str, lo: int, hi: int, scans: pd.DataFrame, history: History):
         self.lo, self.hi = lo, hi
         self.dates = sorted(scans.scan_date)
         rows = history.rows.merge(scans[["scan_id", "scan_date"]], on="scan_id")
@@ -168,7 +166,8 @@ class Scope:
         ok = ok[ok.price.between(lo, hi) & (ok["size"] > 0)]
         ok = ok.assign(ppm2=ok.price / ok["size"])
         ok = ok[ok.ppm2.between(*SALE_PPM2_RANGE)]
-        self.obs = ok.assign(code=[ward_code(p, w) for p, w in zip(ok.province, ok.ward)])
+        self.obs = ok.assign(code=[ward_code(p, w) for p, w in zip(ok.province, ok.ward)],
+                             bucket=[area_bucket(ptype, s) for s in ok["size"]])
         self.snapshots = history.snapshots
         self._periods = None
 
@@ -201,7 +200,8 @@ def load_history(con, today: date) -> History:
             "SELECT * FROM scan_listings WHERE scan_id IN "
             "(SELECT scan_id FROM scans WHERE complete AND scan_date BETWEEN ? AND ?)", [since, today]).df()
     scans["scan_date"] = pd.to_datetime(scans["scan_date"]).dt.date
-    snapshots = (con.execute("SELECT listing_id, snap_date, price FROM snapshots").df()
+    snapshots = (con.execute("SELECT listing_id, snap_date, price FROM snapshots WHERE snap_date BETWEEN ? AND ?",
+                             [today - timedelta(days=HISTORY_DAYS), today]).df()
                  if "snapshots" in tables else pd.DataFrame(columns=["listing_id", "snap_date", "price"]))
     snapshots["snap_date"] = pd.to_datetime(snapshots["snap_date"]).dt.date
     return History(scans, rows, snapshots)
@@ -240,8 +240,7 @@ def _collapse(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def _groups(rows: pd.DataFrame, seg: dict, excluded: set[str]):
-    buckets = pd.Series([area_bucket(seg["ptype"], s) for s in rows["size"]], index=rows.index, dtype=object)
-    same = rows[(buckets == seg["bucket"]) & (rows.province == seg["province"]) & rows.code.notna()]
+    same = rows[(rows.bucket == seg["bucket"]) & (rows.province == seg["province"]) & rows.code.notna()]
     mine = same[same.code == seg["code"]]
     control = same[(same.code != seg["code"]) & ~same.code.isin(excluded)]
     return mine, control
@@ -264,7 +263,7 @@ def price_evidence(scope: Scope | None, seg: dict, excluded: set[str], today: da
         out["reasons"].append("Chưa khớp được tên xã/phường của tin với mã trong danh mục hành chính.")
         return out
     if scope is None:
-        out["reasons"].append(f"Chưa có đợt quét đầy đủ nào được lưu cho loại và khoảng giá này (0/{MIN_SCANS} đợt).")
+        out["reasons"].append("Chưa có đợt quét đầy đủ nào được lưu cho loại và khoảng giá này (0/2 kỳ 90 ngày có đợt quét).")
         return out
     periods = scope.periods()
     split = [_groups(p["rows"], seg, excluded) for p in periods]
@@ -446,6 +445,14 @@ def verdict(price: str, resale: str, access: bool) -> tuple[str, str]:
     return growth, tier
 
 
+def tier_label(tier: str, growth: str, resale: str) -> str:
+    if tier == "weak_resale" and resale == "insufficient":
+        return "Tăng giá có cơ sở, thiếu dữ liệu bán lại"
+    if tier == "weak_growth" and growth == "insufficient":
+        return "Bán lại thuận, thiếu dữ liệu giá"
+    return TIERS[tier]
+
+
 def _answer(tier: str, growth: str, resale: str, years: int) -> str:
     if tier == "both":
         return (f"Nên đi khảo sát khu này trước: giá rao tăng hơn nhóm đối chứng, có ga trong tầm ở mốc {years} năm "
@@ -487,7 +494,7 @@ def _supply_note(scope: Scope | None, seg: dict) -> str:
 
 
 def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
-    """Hồ sơ của mọi nhóm có tin bán đã lưu, khóa bằng JSON [tỉnh, xã, loại, nhóm diện tích]."""
+    """Hồ sơ của các nhóm có tin bán trong khoảng giá được hỏi, khóa bằng JSON [tỉnh, xã, loại, nhóm diện tích]."""
     listings = con.execute(
         "SELECT kind, ptype, price, size, lat, lon, province, ward, last_seen FROM listings").df()
     listings = listings.dropna(subset=["ptype", "price", "size", "province", "ward"])
@@ -508,6 +515,8 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
 
     out = {}
     for (province, ward, ptype, bucket), g in sales.groupby(["province", "ward", "ptype", "bucket"]):
+        if not g.price.between(lo, hi).any():
+            continue
         seg = {"province": province, "ward": ward, "ptype": ptype, "bucket": bucket, "code": ward_code(province, ward)}
         points = g.dropna(subset=["lat", "lon"])
         location = (float(points.lat.median()), float(points.lon.median())) if len(points) else None
@@ -543,7 +552,7 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
             if price["status"] != "insufficient":
                 against.append("Giá rao có thể đã tính trước kỳ vọng hạ tầng; tin đổi giá ra ngoài khoảng quét làm lệch trung vị.")
             horizons[str(years)] = {
-                "growth": growth, "growth_label": GROWTH_LABEL[growth], "tier": tier, "tier_label": TIERS[tier],
+                "growth": growth, "growth_label": GROWTH_LABEL[growth], "tier": tier, "tier_label": tier_label(tier, growth, resale["status"]),
                 "tier_order": TIER_ORDER.index(tier), "answer": _answer(tier, growth, resale["status"], years),
                 "support": support, "against": against,
             }

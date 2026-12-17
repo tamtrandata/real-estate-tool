@@ -7,11 +7,14 @@ import sys
 import time
 from datetime import date
 
+from contextlib import contextmanager
+
 import pytest
 from playwright.sync_api import sync_playwright
 
 from conftest import load_fixture
 from nhafinder import db
+from test_profile import CONTROL_WARD, NEAR_HOA_HUNG, PREVIOUS, SEG_WARD, TODAY, ads, scan
 
 
 @pytest.fixture
@@ -21,6 +24,12 @@ def local_site(tmp_path):
     for name in ('sale_house.json', 'sale_apt.json', 'sale_land_mekong.json'):
         db.upsert_listings(con, load_fixture(name, 'sale'), date(2026, 12, 14))
     con.close()
+    with serve_site(path) as url:
+        yield url
+
+
+@contextmanager
+def serve_site(path):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
@@ -135,5 +144,35 @@ def test_selected_area_explains_itself_at_two_and_five_years(local_site):
             assert 'Mới có 0/3 đợt quét đầy đủ cùng loại và khoảng giá.' in why.inner_text()
             page.locator('#clear').click()
             assert page.locator('#detail .why').count() == 0
+        finally:
+            browser.close()
+
+
+def test_areas_with_evidence_rank_first_and_follow_the_horizon(tmp_path):
+    """TIND-19 phần 2: khu có bằng chứng đứng trước, nhóm thiếu bằng chứng đứng riêng, theo mốc đang chọn."""
+    path = tmp_path / 'history.duckdb'
+    near = lambda listings: [{**ad, 'latitude': NEAR_HOA_HUNG[0], 'longitude': NEAR_HOA_HUNG[1] + i * 0.0002}
+                             for i, ad in enumerate(listings)]
+    # Khu thiếu bằng chứng có nhiều tin hơn: nếu chỉ xếp theo số tin thì nó đứng đầu.
+    control = ads(30, CONTROL_WARD)
+    scan(path, PREVIOUS, near(ads(20)) + control)
+    scan(path, TODAY, near(ads(20, price=1_045_000_000)) + control)
+    with serve_site(path) as url, sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get('NHAFINDER_TEST_BROWSER'), headless=True)
+        try:
+            page = browser.new_page(viewport={'width': 1440, 'height': 900})
+            page.route('**/tile.openstreetmap.org/**', lambda route: route.abort())
+            page.goto(url, wait_until='domcontentloaded')
+            rows = page.locator('#areas tr')
+            page.locator('#areas .tier').nth(1).wait_for()
+            assert SEG_WARD in rows.nth(0).inner_text()
+            assert rows.nth(0).locator('.tier').inner_text() == 'Tăng giá có cơ sở, thiếu dữ liệu bán lại'
+            assert CONTROL_WARD in rows.nth(1).inner_text()
+            assert rows.nth(1).locator('.tier').inner_text() == 'Chưa đủ dữ liệu'
+            rows.nth(0).locator('button').click()
+            page.locator('#detail .why').get_by_role('button', name='2 năm').click()
+            assert CONTROL_WARD in rows.nth(0).inner_text()
+            assert SEG_WARD in rows.nth(1).inner_text()
+            assert rows.nth(1).locator('.tier').inner_text() == 'Chưa đủ dữ liệu'
         finally:
             browser.close()
