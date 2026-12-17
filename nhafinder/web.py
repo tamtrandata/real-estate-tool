@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import threading
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -14,6 +14,9 @@ from pydantic import BaseModel, Field
 
 from . import db, profile
 from .config import DB_PATH, TYPE_LABEL
+from .projects import deepseek, store as project_store
+from .projects.provinces import OLD_PROVINCES
+from .projects.run import DEFAULT_CAP_USD, estimate_usd, update_province
 from .normalize import LEGAL_LABEL, PROVINCES_34
 from .publication import writer
 from .score import SALE_PPM2_RANGE, area_bucket
@@ -94,14 +97,37 @@ class UpdateRequest(BaseModel):
     tolerance: float = Field(ge=0, le=0.4)
 
 
-def do_update(budget: int, tolerance: float):
-    def log(message):
-        with status_lock:
-            status['messages'].append(message)
-            status['messages'] = status['messages'][-30:]
+@app.get('/api/projects')
+def projects(province: str):
+    if province not in OLD_PROVINCES:
+        raise HTTPException(404, 'Không có tỉnh/thành này.')
+    now = datetime.now(timezone.utc)
+    out = {'province': province, 'projects': [], 'last_run': None, 'cap_usd': DEFAULT_CAP_USD,
+           'key_missing': None if deepseek.key_available() else deepseek.missing_key_reason()}
+    if not DB_PATH.exists():
+        return {**out, 'estimate_usd': estimate_usd(None, province, now)}
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        found = project_store.load(con, today(), profile.official_projects())
+        out['projects'] = sorted((p for p in found if province in p['provinces']),
+                                 key=lambda p: (not p['counted'], p['name']))
+        out['last_run'] = project_store.last_run(con, province)
+        out['estimate_usd'] = estimate_usd(con, province, now)
+    finally:
+        con.close()
+    return out
+
+
+def log(message):
+    with status_lock:
+        status['messages'].append(message)
+        status['messages'] = status['messages'][-30:]
+
+
+def do_update(work):
     try:
         with writer(DB_PATH) as con:
-            run_update(con, budget, tolerance, log=log)
+            work(con)
         with status_lock:
             status['generation'] += 1
             status['messages'].append('Cập nhật thành công.')
@@ -113,16 +139,32 @@ def do_update(budget: int, tolerance: float):
             status['running'] = False
 
 
-@app.post('/api/update')
-def start_update(data: UpdateRequest, request: Request):
+def start(request: Request, work):
     if request.headers.get('content-type', '').split(';')[0] != 'application/json':
         raise HTTPException(415, 'Cần yêu cầu JSON')
     with status_lock:
         if status['running']:
             raise HTTPException(409, 'Một lượt cập nhật khác đang chạy.')
         status.update(running=True, messages=[], error=None)
-    threading.Thread(target=do_update, args=(data.budget, data.tolerance), daemon=True).start()
+    threading.Thread(target=do_update, args=(work,), daemon=True).start()
     return {'started': True}
+
+
+@app.post('/api/update')
+def start_update(data: UpdateRequest, request: Request):
+    return start(request, lambda con: run_update(con, data.budget, data.tolerance, log=log))
+
+
+class ProjectUpdateRequest(BaseModel):
+    province: str
+    cap_usd: float = Field(default=DEFAULT_CAP_USD, gt=0, le=20, allow_inf_nan=False)
+
+
+@app.post('/api/projects/update')
+def start_project_update(data: ProjectUpdateRequest, request: Request):
+    if data.province not in OLD_PROVINCES:
+        raise HTTPException(404, 'Không có tỉnh/thành này.')
+    return start(request, lambda con: update_province(con, data.province, data.cap_usd, today=today(), log=log))
 
 
 @app.get('/api/update')

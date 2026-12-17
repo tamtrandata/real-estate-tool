@@ -14,6 +14,7 @@ from statistics import median
 import pandas as pd
 
 from .config import DATA_DIR, TYPE_LABEL
+from .projects import store as project_store
 from .score import RENT_FRESH_DAYS, SALE_PPM2_RANGE, area_bucket
 from .view import haversine_km
 from .wards import VERSION as WARD_VERSION, ward_code
@@ -31,6 +32,9 @@ TREND_MARGIN = 0.03
 # Chênh tỷ lệ giảm giá rao hoặc tỷ lệ không còn thấy (điểm phần trăm) để gọi là khác đối chứng.
 RESALE_MARGIN = 0.10
 ACCESS_KM = 1.0
+# Dự án của tỉnh khác chỉ được nêu trong hồ sơ khi điểm tiếp cận gần nhất nằm trong tầm này.
+LIST_KM = 10.0
+POINT_LABEL = {"station": "ga", "interchange": "nút giao"}
 HORIZONS = (2, 5)
 DELAY_YEARS = 2
 MODERATE_SAMPLE = 40
@@ -94,7 +98,8 @@ def scenario(project: dict, today: date, years: int, delay_years: int = 0) -> tu
     milestone = date.fromisoformat(project["milestone"])
     if project["status"] != "operating" and milestone < today:
         return False, f"Đã quá mốc {_d(milestone)} mà chưa có nguồn xác nhận vận hành, chưa tính."
-    due = add_years(milestone, delay_years)
+    # Công trình đã khai thác thì không còn gì để trễ.
+    due = milestone if project["status"] == "operating" else add_years(milestone, delay_years)
     end = add_years(today, years)
     if due <= end:
         return True, f"Mốc {_d(due)} nằm trong {years} năm tới (đến {_d(end)})."
@@ -111,12 +116,16 @@ def nearest_access(lat: float, lon: float, projects: list[dict]) -> list[dict]:
     return sorted(out, key=lambda item: item["km"])
 
 
-def infrastructure(location: tuple[float, float] | None, projects: list[dict], today: date) -> dict:
+def infrastructure(location: tuple[float, float] | None, projects: list[dict], today: date,
+                   province: str | None = None) -> dict:
+    """Có `province` thì chỉ nêu dự án cùng tỉnh hoặc trong LIST_KM."""
     if location is None:
         return {"location": None, "projects": [], "note": "Tin của khu này không có tọa độ, chưa ước lượng được khoảng cách."}
     rows = []
     for item in nearest_access(*location, projects):
         p = item["project"]
+        if province is not None and province not in p["provinces"] and item["km"] > LIST_KM:
+            continue
         within = item["km"] <= ACCESS_KM
         horizons = {}
         for years in HORIZONS:
@@ -131,6 +140,8 @@ def infrastructure(location: tuple[float, float] | None, projects: list[dict], t
             "milestone_note": p["milestone_note"], "source": p["source"], "checked": p["checked"],
             "coordinates_note": p["coordinates_note"], "station": item["point"]["name"],
             "station_id": item["point"]["id"], "km": round(item["km"], 1), "within": within,
+            "point": POINT_LABEL[item["point"].get("kind", "station")], "auto": p.get("auto", False),
+            "bad_news": p.get("bad_news", []),
             "horizons": horizons,
         })
     return {"location": list(location), "projects": rows, "note": None}
@@ -455,7 +466,7 @@ def tier_label(tier: str, growth: str, resale: str) -> str:
 
 def _answer(tier: str, growth: str, resale: str, years: int) -> str:
     if tier == "both":
-        return (f"Nên đi khảo sát khu này trước: giá rao tăng hơn nhóm đối chứng, có ga trong tầm ở mốc {years} năm "
+        return (f"Nên đi khảo sát khu này trước: giá rao tăng hơn nhóm đối chứng, có ga hoặc nút giao trong tầm ở mốc {years} năm "
                 "và tín hiệu tin rao thuận hơn. Đây chưa phải lý do để đặt cọc.")
     if tier == "weak_resale":
         tail = "chưa đủ dữ liệu để nói về bán lại" if resale == "insufficient" else "vế bán lại chưa được ủng hộ"
@@ -506,7 +517,16 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
 
     history = load_history(con, today)
     scopes = {ptype: history.scope(ptype, lo, hi) for ptype in TYPE_LABEL}
-    projects = official_projects()
+    official = official_projects()
+    found = project_store.load(con, today, official)
+    projects = official + [project_store.as_profile_project(p) for p in found if p["counted"]]
+    official_ids = {p["id"] for p in official}
+    uncounted: dict[str, list[dict]] = {}
+    for p in found:
+        if not p["counted"] and p["id"] not in official_ids:
+            for province in p["provinces"]:
+                uncounted.setdefault(province, []).append(
+                    {"name": p["name"], "kind_label": p["kind_label"], "reason": p["reasons"][0]})
     located = sales.dropna(subset=["lat", "lon"])
     near_wards = set()
     for (province, ward), g in located.groupby(["province", "ward"]):
@@ -520,8 +540,10 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
         seg = {"province": province, "ward": ward, "ptype": ptype, "bucket": bucket, "code": ward_code(province, ward)}
         points = g.dropna(subset=["lat", "lon"])
         location = (float(points.lat.median()), float(points.lon.median())) if len(points) else None
-        infra = infrastructure(location, projects, today)
+        infra = infrastructure(location, projects, today, province)
+        infra["others"] = uncounted.get(province, [])
         near = any(p["within"] for p in infra["projects"])
+        near_auto = any(p["within"] and p["auto"] for p in infra["projects"])
         # Khu gần ga phải so với khu không gần ga, nếu không tác động của ga nằm ở cả hai vế.
         excluded = near_wards if near else set()
         scope = scopes[ptype]
@@ -545,10 +567,12 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
             for p in infra["projects"]:
                 h = p["horizons"][str(years)]
                 if h["counted"]:
-                    support.append(f"Cách ga {p['station']} khoảng {str(p['km']).replace('.', ',')} km; {p['name']} "
+                    support.append(f"Cách {p['point']} {p['station']} khoảng {str(p['km']).replace('.', ',')} km; {p['name']} "
                                    f"dự kiến khai thác trong {years} năm tới nếu đúng tiến độ.")
                     if not h["delayed_counted"]:
-                        against.append(f"Nếu {p['name']} trễ {DELAY_YEARS} năm thì ga không còn nằm trong mốc {years} năm.")
+                        against.append(f"Nếu {p['name']} trễ {DELAY_YEARS} năm thì {p['point']} không còn nằm trong mốc {years} năm.")
+                    for news in p["bad_news"][:2]:
+                        against.append(f"{p['name']}, tin xấu có nguồn: «{news['quote']}»")
             if price["status"] != "insufficient":
                 against.append("Giá rao có thể đã tính trước kỳ vọng hạ tầng; tin đổi giá ra ngoài khoảng quét làm lệch trung vị.")
             horizons[str(years)] = {
@@ -560,7 +584,8 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
         if scope:
             sample.append(f"Mẫu: tin bán cả nước giá {_money(scope.lo)}–{_money(scope.hi)}, {len(scope.dates)} đợt quét đầy đủ.")
         sample.append(f"Đối chứng: cùng loại, cùng nhóm diện tích, các xã/phường khác trong {province}"
-                      + (", trừ các xã/phường cũng gần ga Metro 2." if near else "."))
+                      + ((", trừ các xã/phường cũng gần ga hoặc nút giao đang tính." if near_auto else
+                          ", trừ các xã/phường cũng gần ga Metro 2.") if near else "."))
         sample.append(f"Mã xã/phường {seg['code']} ({WARD_VERSION})." if seg["code"] else
                       f"Chưa có mã xã/phường ({WARD_VERSION}).")
         key = json.dumps([province, ward, ptype, bucket], ensure_ascii=False, separators=(",", ":"))

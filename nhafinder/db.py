@@ -6,6 +6,7 @@ from datetime import date
 import duckdb
 
 from .config import DATA_DIR, DB_PATH
+from .projects.store import SCHEMA as PROJECT_SCHEMA
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS listings (
@@ -48,7 +49,7 @@ def connect(path=DB_PATH, read_only: bool = False) -> duckdb.DuckDBPyConnection:
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     con = duckdb.connect(str(path), read_only=read_only)
     if not read_only:
-        con.execute(SCHEMA)
+        con.execute(SCHEMA + PROJECT_SCHEMA)
     return con
 
 

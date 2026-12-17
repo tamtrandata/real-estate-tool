@@ -3,6 +3,7 @@
   {
    "id": "hcm-metro-2-ben-thanh-tham-luong",
    "name": "Metro số 2 TP.HCM (Bến Thành – Tham Lương)",
+   "provinces": ["TP Hồ Chí Minh"],
    "status": "construction",
    "status_note": "Khởi công 15/1/2026; một số nhà ga đang thi công, chưa vận hành.",
    "milestone": "2030-12-31",

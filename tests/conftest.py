@@ -1,4 +1,5 @@
 import json
+import os
 from datetime import date
 from pathlib import Path
 
@@ -10,6 +11,20 @@ from nhafinder.normalize import normalize_chotot
 
 FIX = Path(__file__).parent / "fixtures"
 TODAY = date(2026, 12, 14)  # ngày chụp của các tệp mẫu thật
+
+
+@pytest.fixture(autouse=True)
+def no_real_keychain(tmp_path_factory, monkeypatch):
+    """TIND-24: khoá đọc được từ Keychain, nên mọi test và máy chủ con của test chỉ thấy một lệnh security giả, rỗng."""
+    bin_dir = tmp_path_factory.mktemp("bin")
+    security = bin_dir / "security"
+    security.write_text("#!/bin/sh\nexit 44\n")
+    security.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    for name in ("DEEPSEEK_API_KEY", "NHAFINDER_SEARCH_BASE_URL", "NHAFINDER_LLM_BASE_URL",
+                 "NHAFINDER_LLM_MODEL", "NHAFINDER_LLM_API_KEY", "NHAFINDER_LLM_PRICES"):
+        monkeypatch.delenv(name, raising=False)
+    return bin_dir
 
 
 def load_fixture(name: str, kind: str) -> list[dict]:

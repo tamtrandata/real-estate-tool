@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = ROOT / "data"
 DB_PATH = Path(os.environ.get("NHAFINDER_DB", DATA_DIR / "nhafinder.duckdb"))
-CACHE_DIR = DATA_DIR / "cache"
+CACHE_DIR = Path(os.environ.get("NHAFINDER_CACHE", DATA_DIR / "cache"))
 INFRA_CSV = DATA_DIR / "infra_projects.csv"
 
 # Khai báo đúng tên công cụ khi đọc API công khai; không giả làm trình duyệt.

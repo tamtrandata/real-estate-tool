@@ -18,7 +18,17 @@
   <label>Bán kính (km)<input id="radius" type="number" min="1" max="2000" value="50" required></label>
   <button id="clear-origin" type="button">Bỏ chỗ tôi</button>
 </section>
-<section class="summary"><strong id="band"></strong><span id="summary" role="status"></span><button id="update" type="button">Cập nhật tin rao</button></section>
+<section class="summary"><strong id="band"></strong><span id="summary" role="status"></span><button id="update" type="button">Cập nhật tin rao</button><button id="project-update" type="button" disabled aria-describedby="project-hint">Cập nhật dự án</button></section>
+<p id="project-hint" class="hint" role="status">Chọn đúng một tỉnh để cập nhật dự án.</p>
+<dialog id="project-dialog" aria-labelledby="project-dialog-title">
+  <form method="dialog">
+    <h2 id="project-dialog-title"></h2>
+    <p>Ước tính khoảng <strong id="project-estimate"></strong>, trừ vào tài khoản API của bạn. DeepSeek sẽ tìm và đọc tin về dự án hạ tầng, thường mất vài phút.</p>
+    <label>Trần chi tiêu cho lượt này (USD)<input id="project-cap" type="number" min="0.01" max="20" step="0.01" required></label>
+    <p class="muted">Chạm trần thì lượt dừng và không lưu gì mới. Chỉ gửi ra ngoài câu tìm và chữ của trang công khai, không gửi tin rao hay vị trí của bạn.</p>
+    <div class="dialog-actions"><button value="cancel" formnovalidate>Huỷ</button><button value="run" class="primary">Chạy</button></div>
+  </form>
+</dialog>
 <p id="filter-error" class="notice" role="status"></p><p id="coverage" class="notice" role="status"></p><p id="empty" class="notice" role="status" hidden>Không có tin phù hợp. Hãy đổi bộ lọc hoặc bỏ chỗ tôi.</p><div id="progress" role="status" aria-live="polite"></div>
 <section class="map-section" aria-labelledby="map-title">
   <div class="map-toolbar"><h2 id="map-title">Bản đồ đường xá</h2><label>Nền <select id="theme"><option value="sang">Sáng</option><option value="toi">Tối</option></select></label><button id="clear" type="button">Bỏ chọn</button></div>
@@ -29,6 +39,7 @@
 <section><h2>Tin rao <span id="listing-count"></span></h2><div class="scroll"><table><thead><tr><th>Giá rao</th><th>Diện tích</th><th>Khu vực</th></tr></thead><tbody id="listings"></tbody></table></div></section>
 <section><h2>Chi tiết</h2><div id="detail">Chọn một khu hoặc một tin để xem thông tin đã lưu.</div></section>
 </div>
+<section id="projects" hidden aria-labelledby="projects-title"><h2 id="projects-title"></h2><div id="projects-body"></div></section>
 </main>
 
 </body></html>

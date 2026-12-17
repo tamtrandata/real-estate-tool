@@ -6,6 +6,7 @@ const key = a => JSON.stringify([a.province, a.ward, a.ptype, a.bucket]);
 let data = {listings: [], bands: [], updated: null}, selectedWard = null, selectedArea = null, selectedListing = null;
 let map, markers, originMarker, generation = 0;
 let profiles = {}, profileBand = null, profileError = false, horizon = '5';
+let projectView = null, projectProvince = null, running = false;
 function distance(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180, dlat = (lat2-lat1)*rad, dlon = (lon2-lon1)*rad;
   const a = Math.sin(dlat/2)**2 + Math.cos(lat1*rad)*Math.cos(lat2*rad)*Math.sin(dlon/2)**2;
@@ -56,6 +57,11 @@ function el(tag, text, className) {
 }
 function list(lines) { const ul = el('ul'); lines.forEach(line => ul.append(el('li', line))); return ul; }
 function viDate(iso) { const [y, m, d] = iso.split('-').map(Number); return `${d}/${m}/${y}`; }
+function usd(n) { return n.toLocaleString('vi-VN', {minimumFractionDigits: 2, maximumFractionDigits: 2}) + ' USD'; }
+function link(text, url) {
+  if (!/^https?:\/\//.test(url)) return el('span', text);
+  const a = el('a', text); a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a;
+}
 function evidenceBlock(title, label, part) {
   const section = el('section', undefined, 'why-part');
   section.append(el('h4', `${title}: ${label}`));
@@ -70,10 +76,10 @@ function infraBlock(infra) {
   for (const p of infra.projects) {
     const h = p.horizons[horizon], km = String(p.km).replace('.', ',');
     if (!p.within) {
-      section.append(el('p', `${p.name}: ga gần nhất là ${p.station}, cách khoảng ${km} km đường chim bay. Ngoài tầm 1 km nên không tính cho khu này.`));
+      section.append(el('p', `${p.name}: ${p.point} gần nhất là ${p.station}, cách khoảng ${km} km đường chim bay. Ngoài tầm 1 km nên không tính cho khu này.`));
       continue;
     }
-    section.append(el('p', `${p.name}: ga ${p.station} (${p.station_id}), cách khoảng ${km} km đường chim bay.`));
+    section.append(el('p', `${p.name}: ${p.point} ${p.station}${p.auto ? '' : ` (${p.station_id})`}, cách khoảng ${km} km đường chim bay.`));
     section.append(list([
       `Trạng thái: ${p.status_note} ${p.milestone_note}`,
       `Đúng tiến độ: ${h.counted ? 'tính là có tiếp cận.' : 'chưa tính.'} ${h.on_time}`,
@@ -83,9 +89,16 @@ function infraBlock(infra) {
     if (/^https:\/\//.test(p.source.url)) {
       const link = el('a', p.source.title);
       link.href = p.source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      source.append('Nguồn: ', link, ` · ${p.source.publisher} · đăng ${viDate(p.source.published)} · kiểm ${viDate(p.checked)}. ${p.coordinates_note}`);
+      source.append('Nguồn: ', link, ` · ${p.source.publisher} · ${p.source.published ? `đăng ${viDate(p.source.published)}` : 'trang không ghi ngày đăng'} · kiểm ${viDate(p.checked)}. ${p.coordinates_note}`);
     }
     section.append(source);
+  }
+  const others = infra.others || [];
+  if (others.length) {
+    const more = el('details');
+    more.append(el('summary', `Dự án khác trong tỉnh, chưa tính (${others.length})`),
+      list(others.map(p => `${p.kind_label}: ${p.name}. ${p.reason}`)));
+    section.append(more);
   }
   return section;
 }
@@ -193,6 +206,7 @@ function render() {
     cell(tr, `${a.size} m²`); cell(tr,a.ward); listBody.append(tr);
   }
   detail(items);
+  syncProjects();
   markers.clearLayers();
   for (const a of items) if (a.lat !== null && a.lon !== null) {
     const m = L.circleMarker([a.lat,a.lon], {radius: selectedListing === a.id ? 7 : 4, color:'#fff', weight:1, fillColor: selectedListing === a.id ? '#de5c25' : '#1d78ad', fillOpacity:.85});
@@ -202,6 +216,90 @@ function render() {
   }
   if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
   if ($('lat').value && $('lon').value) originMarker = L.marker([+$('lat').value,+$('lon').value]).addTo(map).bindTooltip('Chỗ tôi');
+}
+function quoteLine(label, c) {
+  const p = el('p', undefined, 'quote');
+  p.append(el('span', `${label}: `), el('q', c.quote), ' ',
+    link(c.tier === 'A' ? 'nguồn chính thức' : 'nguồn báo chí', c.url),
+    ` · ${c.published ? `đăng ${viDate(c.published)}` : 'không ghi ngày đăng'}`);
+  return p;
+}
+function projectCard(p) {
+  const card = el('article', undefined, 'project');
+  const head = el('div', undefined, 'project-head');
+  head.append(el('h3', p.name), el('span', p.counted ? 'Đang tính' : 'Chưa tính', `badge ${p.counted ? 'badge-on' : 'badge-off'}`));
+  card.append(head);
+  const facts = [p.kind_label, p.status_label, p.milestone ? `mốc ${viDate(p.milestone)}` : 'chưa có mốc từ nguồn chính thức', `kiểm ${viDate(p.checked)}`];
+  card.append(el('p', facts.join(' · '), 'muted'));
+  for (const reason of p.reasons) card.append(el('p', `Chưa tính vì: ${reason}`, 'reason'));
+  if (p.history.length > 1) {
+    const steps = p.history.map(h => viDate(h.date)).join(' → ');
+    card.append(el('p', `Lịch sử mốc: ${steps}${p.delays ? ` (đã lùi ${p.delays} lần)` : ''}`, 'history'));
+  }
+  if (p.bad_news.length) card.append(el('p', `Tin xấu: «${p.bad_news[0].quote}»${p.bad_news.length > 1 ? ` và ${p.bad_news.length - 1} câu khác` : ''}`, 'bad'));
+  const more = el('details');
+  more.append(el('summary', `Nguồn và câu trích (${p.sources.length} trang)`));
+  if (p.status_evidence) more.append(quoteLine('Trạng thái', p.status_evidence));
+  if (p.milestone_evidence) more.append(quoteLine('Mốc', p.milestone_evidence));
+  for (const c of p.other) more.append(quoteLine(`Nguồn khác nói «${c.label}»`, c));
+  for (const c of p.bad_news) more.append(quoteLine('Tin xấu', c));
+  for (const pt of p.points) {
+    const line = el('p', undefined, 'quote');
+    line.append(`Toạ độ ${pt.kind === 'station' ? 'ga' : 'nút giao'} ${pt.name}: `, link('OpenStreetMap', pt.osm));
+    more.append(line);
+  }
+  const sources = el('ul');
+  for (const s of p.sources) {
+    const li = el('li'); li.append(`${s.tier} · `, link(s.title || s.url, s.url)); sources.append(li);
+  }
+  more.append(sources);
+  card.append(more);
+  return card;
+}
+function renderProjects() {
+  const section = $('projects'), body = $('projects-body');
+  section.hidden = !projectProvince;
+  const hint = $('project-hint');
+  if (!projectProvince) { hint.textContent = 'Chọn đúng một tỉnh để cập nhật dự án.'; $('project-update').disabled = true; return; }
+  $('projects-title').textContent = `Dự án hạ tầng: ${projectProvince}`;
+  body.replaceChildren();
+  if (!projectView) { hint.textContent = ''; $('project-update').disabled = true; body.append(el('p', 'Đang đọc danh sách dự án…')); return; }
+  if (projectView.error) { hint.textContent = projectView.error; $('project-update').disabled = true; body.append(el('p', projectView.error)); return; }
+  $('project-update').disabled = running || !!projectView.key_missing;
+  hint.textContent = projectView.key_missing || '';
+  const run = projectView.last_run;
+  if (!run) body.append(el('p', 'Tỉnh này chưa cập nhật dự án lần nào. Bấm «Cập nhật dự án» để tìm.'));
+  else {
+    body.append(el('p', `Cập nhật lần cuối ${viDate(run.date)}, tốn ${usd(run.cost_usd)}. ${projectView.projects.length} dự án, ${projectView.projects.filter(p => p.counted).length} dự án đang tính vào hồ sơ khu.`, 'muted'));
+    const news = el('details', undefined, 'news'); news.open = run.changes.length > 0 && run.changes.length <= 8;
+    news.append(el('summary', `Có gì mới (${run.changes.length})`), run.changes.length ? list(run.changes) : el('p', 'Lượt này không thấy gì mới so với lần trước.'));
+    body.append(news);
+  }
+  const grid = el('div', undefined, 'project-grid');
+  projectView.projects.forEach(p => grid.append(projectCard(p)));
+  body.append(grid);
+}
+async function loadProjects() {
+  const province = projectProvince;
+  if (!province) return;
+  try {
+    const response = await fetch('/api/projects?province=' + encodeURIComponent(province));
+    if (!response.ok) throw new Error(response.status);
+    const body = await response.json();
+    if (province !== projectProvince) return;
+    projectView = body;
+  } catch {
+    if (province !== projectProvince) return;
+    projectView = {error: 'Không đọc được danh sách dự án của tỉnh này.'};
+  }
+  renderProjects();
+}
+function syncProjects() {
+  const chosen = [...$('province').selectedOptions].map(option => option.value);
+  const province = chosen.length === 1 ? chosen[0] : null;
+  if (province === projectProvince) return;
+  projectProvince = province; projectView = null;
+  renderProjects(); loadProjects();
 }
 async function load() {
   try {
@@ -215,9 +313,10 @@ async function load() {
 async function poll() {
   try {
     const response = await fetch('/api/update'), s = await response.json();
-    $('update').disabled = s.running;
+    $('update').disabled = running = s.running;
+    renderProjects();
     $('progress').textContent = [...s.messages, s.error ? `Cập nhật lỗi: ${s.error}. Dữ liệu trước vẫn được giữ.` : ''].filter(Boolean).join('\n');
-    if (s.generation !== generation) { generation = s.generation; profileBand = null; await load(); }
+    if (s.generation !== generation) { generation = s.generation; profileBand = null; await load(); await loadProjects(); }
     if (s.running) setTimeout(poll, 1000);
   } catch { $('progress').textContent = 'Không đọc được tiến độ cập nhật.'; }
 }
@@ -248,6 +347,20 @@ function init() {
       if (!r.ok) { const e = await r.json(); throw new Error(e.detail || 'Không thể cập nhật'); } await poll();
     } catch (e) { $('progress').textContent = e.message; }
   };
+  const dialog = $('project-dialog');
+  $('project-update').onclick = () => {
+    $('project-dialog-title').textContent = `Cập nhật dự án hạ tầng: ${projectProvince}`;
+    $('project-estimate').textContent = usd(projectView.estimate_usd);
+    $('project-cap').value = projectView.cap_usd.toFixed(2);
+    dialog.returnValue = '';
+    dialog.showModal();
+  };
+  dialog.addEventListener('close', async () => {
+    if (dialog.returnValue !== 'run') return;
+    try { const r = await fetch('/api/projects/update', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({province:projectProvince,cap_usd:Number($('project-cap').value)})});
+      if (!r.ok) { const e = await r.json(); throw new Error(typeof e.detail === 'string' ? e.detail : 'Không thể cập nhật'); } await poll();
+    } catch (e) { $('progress').textContent = e.message; }
+  });
   load(); poll();
 }
 init();
