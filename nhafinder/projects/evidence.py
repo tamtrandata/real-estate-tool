@@ -155,10 +155,12 @@ _BUILDING = re.compile(r"thi cong|khoi cong|xay dung|xay lap|hop long")
 _BUILDING_NOW = re.compile(
     r"dang( \w+){0,4} (thi cong|xay dung|xay lap)|da( duoc)? khoi cong|khoi cong (ngay|tu|vao thang)|thi cong dat|hop long")
 _NOT_YET_BUILDING = re.compile(
-    r"(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muon|kien nghi|chua)( \w+){0,12} (khoi cong|thi cong|xay dung)")
+    r"\b(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muon|kien nghi|chua)\b.* (khoi cong|thi cong|xay dung)")
 _RUNNING = re.compile(r"khai thac|thong xe|van hanh|dua vao su dung|hoat dong|thong tuyen")
+_RUNNING_NOW = re.compile(
+    r"\b(dang|da)( duoc)? (khai thac|van hanh|thong xe|thong tuyen|dua vao (su dung|khai thac|van hanh)|hoat dong)")
 _NOT_YET_RUNNING = re.compile(
-    r"(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muc tieu|de|kip|chua|truoc khi)( \w+){0,6} "
+    r"\b(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muc tieu|de|kip|chua|truoc khi)\b.* "
     r"(khai thac|thong xe|van hanh|dua vao su dung|hoat dong|thong tuyen)")
 
 
@@ -170,7 +172,8 @@ def check_status(value, quote, page: str) -> str | None:
     if value == "construction" and not _BUILDING_NOW.search(f) and \
             (not _BUILDING.search(f) or _NOT_YET_BUILDING.search(f)):
         return None
-    if value == "operating" and (not _RUNNING.search(f) or _NOT_YET_RUNNING.search(f)):
+    if value == "operating" and not _RUNNING_NOW.search(f) and \
+            (not _RUNNING.search(f) or _NOT_YET_RUNNING.search(f)):
         return None
     return value
 
