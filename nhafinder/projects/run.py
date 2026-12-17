@@ -15,7 +15,8 @@ from .provinces import OLD_PROVINCES, SEARCH_NAME, old_names
 DEFAULT_CAP_USD = 0.50
 MAX_PAGES = 40
 PAGE_CHARS = 16_000
-WORKERS = 6
+# Tài khoản số dư thấp có thể chỉ cho phép 5 yêu cầu đồng thời; tuần tự tránh tự chiếm hết hạn mức.
+WORKERS = 1
 
 OFFICIAL_SITES = "site:gov.vn OR site:chinhphu.vn OR site:baochinhphu.vn"
 OFFICIAL_TOPICS = [
