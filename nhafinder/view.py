@@ -1,4 +1,4 @@
-"""Lọc và xếp hạng kết quả đã chấm điểm; phần thuần để trang Streamlit gọi và kiểm thử được."""
+"""Các hàm thuần để lọc, xếp hạng và chọn tin."""
 from __future__ import annotations
 
 import numpy as np
@@ -44,7 +44,7 @@ def rank_cells(scored: Scored, listings_in_band: pd.DataFrame, liquidity_share: 
     return out.sort_values("score", ascending=False)
 
 
-# --- Chọn trên một màn hình: các hàm thuần để trang và kiểm thử dùng chung ---
+# --- Chọn trên một màn hình ---
 
 STYLE_DEFAULT = {"kieu": "ve_tinh", "nen": "sang"}  # mặc định chốt khi duyệt kế hoạch
 STYLE_VALUES = {"kieu": ("duong_xa", "ve_tinh"), "nen": ("sang", "toi")}

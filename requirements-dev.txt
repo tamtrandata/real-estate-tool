@@ -1,7 +1,4 @@
 -r requirements.txt
 pytest
-streamlit
-folium
-streamlit-folium
 httpx
 playwright

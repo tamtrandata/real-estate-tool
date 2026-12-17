@@ -43,4 +43,4 @@ uv pip install --python .venv/bin/python -r requirements-dev.txt
 
 Nếu đã có Chrome tương thích, có thể đặt `NHAFINDER_TEST_BROWSER` thành đường dẫn chương trình để kiểm thử trình duyệt mà không tải Chromium riêng.
 
-Mã giao diện Streamlit cũ và các thư viện kiểm thử của nó còn trong bộ phát triển để kiểm tra đường quay lại trong giai đoạn chuyển đổi; chúng không nằm trong yêu cầu chạy web mới. Để khôi phục dịch vụ cũ, dùng bản cài và dữ liệu đã sao lưu trước khi chuyển, không chạy hai đầu ghi cùng lúc. Việc chuyển dịch vụ hiện có chỉ thực hiện sau khi thay đổi được gộp và kiểm tra.
+Để khôi phục dịch vụ cũ, dùng bản cài và dữ liệu đã sao lưu trước khi chuyển, không chạy hai đầu ghi cùng lúc. Việc chuyển dịch vụ hiện có chỉ thực hiện sau khi thay đổi được gộp và kiểm tra.
