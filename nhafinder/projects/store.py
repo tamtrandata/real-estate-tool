@@ -5,8 +5,10 @@ Bằng chứng chỉ được thêm, không sửa; trạng thái, mốc và lị
 from __future__ import annotations
 
 import re
+import unicodedata
 from datetime import date
 
+from .provinces import OLD_PROVINCES
 from .evidence import CONTEXT_KINDS, KINDS, POINT_KINDS, STATUSES, fold
 from .osm import locate, point_name
 
@@ -34,13 +36,14 @@ _ROMAN = {"i": "1", "ii": "2", "iii": "3", "iv": "4", "v": "5", "vi": "6"}
 
 def name_key(name: str) -> str:
     """Khoá gộp: hai bài gọi cùng một dự án hơi khác nhau phải ra cùng khoá, hai dự án khác nhau thì không."""
-    t = fold(name)
+    t = unicodedata.normalize('NFC', name).lower()
     for pattern, repl in (
-        (r"\bthanh pho ho chi minh\b|\btp ho chi minh\b|\btp hcm\b|\btphcm\b|\bho chi minh\b", "hcm"),
-        (r"\bduong sat do thi\b|\btau dien (ngam|do thi)\b", "metro"),
-        (r"\bdau tu xay dung\b|\bxay dung\b|\bdu an\b|\bcong trinh\b|\btuyen\b|\bduong\b|\bso\b|\bthanh pho\b|\btp\b", " "),
+        (r"\bthành phố hồ chí minh\b|\btp\.?\s*hồ chí minh\b|\btp\.?\s*hcm\b|\bhồ chí minh\b", "hcm"),
+        (r"\bđường sắt đô thị\b|\btàu điện (ngầm|đô thị)\b", "metro"),
+        (r"\bđầu tư xây dựng\b|\bxây dựng\b|\bdự án\b|\bcông trình\b|\btuyến\b|\bđường\b|\bsố\b|\bthành phố\b|\btp\b", " "),
     ):
         t = re.sub(pattern, repl, t)
+    t = fold(t)
     words = t.split()
     out = []
     for i, w in enumerate(words):
@@ -48,9 +51,60 @@ def name_key(name: str) -> str:
     return " ".join(out)
 
 
+def _regions(name: str) -> set[str]:
+    text = fold(name)
+    regions = set()
+    for province, names in OLD_PROVINCES.items():
+        for alias in [province, *(n for n, _, _ in names)]:
+            value = fold(alias)
+            if value and re.search(r'(?<!\w)' + re.escape(value) + r'(?!\w)', text):
+                regions.add(province)
+    if re.search(r'\b(hcm|tphcm|ho chi minh)\b', text):
+        regions.add('TP Hồ Chí Minh')
+    if 'vung thu do' in text:
+        regions.add('Hà Nội')
+    return regions
+
+
+def _generic(name: str) -> bool:
+    return bool(re.fullmatch(r'(?:vanh dai|metro|quoc lo) \d+', name_key(name)))
+
+
+def _compatible(name: str, target: str, target_id: str, province: str) -> bool:
+    left, right = _regions(name), _regions(target)
+    if left and right and left.isdisjoint(right):
+        return False
+    if _generic(target) and not target_id.endswith('--' + '-'.join(fold(province).split())):
+        return False
+    def endpoints(value):
+        parts = re.split(r'\s*[-–—]\s*', value)
+        if len(parts) < 2:
+            return set()
+        return {name_key(part) for part in parts if name_key(part)}
+    ends_a, ends_b = endpoints(name), endpoints(target)
+    if len(ends_a) >= 2 and len(ends_b) >= 2 and not any(
+            a == b or a.endswith(' ' + b) or b.endswith(' ' + a) for a in ends_a for b in ends_b):
+        return False
+    a, b = fold(name), fold(target)
+    components = r'\b(?:giai doan|du an thanh phan)\b'
+    if bool(re.search(components, a)) != bool(re.search(components, b)):
+        return False
+    section_a = re.search(r'\bđoạn\s+(.+)', name, re.IGNORECASE)
+    section_b = re.search(r'\bđoạn\s+(.+)', target, re.IGNORECASE)
+    if bool(section_a) != bool(section_b):
+        section, other = (section_a, target) if section_a else (section_b, name)
+        section_key = name_key(section.group(1))
+        if not section_key or not name_key(other).endswith(section_key):
+            return False
+    phases = r'\b(?:giai doan|du an thanh phan) (\d+)\b'
+    phase_a, phase_b = re.search(phases, a), re.search(phases, b)
+    return not (phase_a and phase_b and phase_a.group(1) != phase_b.group(1))
+
+
 def official_id_for(name: str, kind: str, province: str, same_as: str | None, official: list[dict]) -> str | None:
-    ids = {p["id"] for p in official}
-    if same_as in ids:
+    by_id = {p["id"]: p for p in official}
+    ids = set(by_id)
+    if same_as in ids and _compatible(name, by_id[same_as]['name'], same_as, province):
         return same_as
     key = name_key(name)
     for p in official:
@@ -58,6 +112,7 @@ def official_id_for(name: str, kind: str, province: str, same_as: str | None, of
             return p["id"]
     metro2 = "hcm-metro-2-ben-thanh-tham-luong"
     if metro2 in ids and kind == "metro" and province == "TP Hồ Chí Minh" and \
+            _compatible(name, by_id[metro2]['name'], metro2, province) and \
             (re.search(r"\bmetro 2\b", key) or ("ben thanh" in key and "tham luong" in key)):
         return metro2
     return None
@@ -67,9 +122,12 @@ def project_id_for(found: dict, province: str, known: dict[str, str], official: 
     official_id = official_id_for(found["name"], found["kind"], province, found["same_as"], official)
     if official_id:
         return official_id
-    if found["same_as"] in known:
+    if found["same_as"] in known and _compatible(found['name'], known[found['same_as']], found['same_as'], province):
         return found["same_as"]
-    return "-".join(name_key(found["name"]).split()) or "du-an"
+    key = "-".join(name_key(found["name"]).split()) or "du-an"
+    if _generic(found['name']):
+        key += '--' + '-'.join(fold(province).split())
+    return key
 
 
 def _has_tables(con) -> bool:

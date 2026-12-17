@@ -137,6 +137,9 @@ def check_milestone(value, quote, page: str) -> tuple[date | None, str | None]:
     if day is None:
         return None, "cụm mốc không có năm"
     before, after = fold(q[:at]), fold(q[at + len(v):])
+    if re.search(r'\b(?:ca hai|cac|hai|nhung) (?:cong trinh|cau|goi thau|hang muc)\b.*\b(?:thong xe|hoan thanh|khai thac|van hanh)\b', before) or \
+            re.search(r'\bdoan (?:tuyen ngam|ngam|tuyen nay)\b.*\b(?:hoan thanh|khai thac|van hanh|thong xe)\b', fold(q)):
+        return None, "mốc trong câu là mốc của các hạng mục"
     done = [m.end() for m in _COMPLETION.finditer(before)]
     if done and _PARTIAL.match(before[max(done):]):
         return None, "mốc trong câu là mốc xong một hạng mục"

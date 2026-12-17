@@ -109,10 +109,9 @@ def collect_pages(client: deepseek.Client, province: str, after: date | None, lo
     return chosen
 
 
-def extract_pages(client: deepseek.Client, province: str, pages: list[dict], known: dict[str, str], log):
-    listed = "\n".join(f"- {pid}: {name}" for pid, name in known.items()) or "(chưa có)"
-
+def extract_pages(client: deepseek.Client, province: str, pages: list[dict], known: dict[str, str], log, official=None):
     def one(page):
+        listed = "\n".join(f"- {pid}: {name}" for pid, name in known.items()) or "(chưa có)"
         text = (page["title"] + "\n" + page["content"])[:PAGE_CHARS]
         user = (f"Địa bàn: {', '.join(n for n, _, _ in OLD_PROVINCES[province])} (nay là {province}).\n"
                 f"Dự án đã biết (mã: tên):\n{listed}\n\nTrang:\n<<<\n{text}\n>>>")
@@ -121,7 +120,12 @@ def extract_pages(client: deepseek.Client, province: str, pages: list[dict], kno
 
     out = []
     for page in pages:
-        out.append((page, one(page)))
+        projects = one(page)
+        for found in projects:
+            pid = store.project_id_for(found, province, known, official or [])
+            found['project_id'] = pid
+            known.setdefault(pid, found['name'])
+        out.append((page, projects))
         log(f"Đã đọc {len(out)}/{len(pages)} trang, chi {client.usage.cost_usd:.3f} USD.")
     return out
 
@@ -152,15 +156,14 @@ def update_province(con, province: str, cap_usd: float = DEFAULT_CAP_USD, today:
 
     pages = collect_pages(client, province, after, log)
     known = {**store.known_projects(con), **{p["id"]: p["name"] for p in official}}
-    extracted = extract_pages(client, province, pages, known, log)
+    extracted = extract_pages(client, province, pages, known, log, official)
 
     log("Kiểm câu trích và tìm toạ độ trên máy ...")
     before = store.load(con, today, official)
     run_id = con.execute("SELECT coalesce(max(run_id), 0) + 1 FROM project_runs").fetchone()[0]
     for page, found_projects in extracted:
         for found in found_projects:
-            project_id = store.project_id_for(found, province, known, official)
-            store.add_evidence(con, run_id, province, today, page, found, project_id)
+            store.add_evidence(con, run_id, province, today, page, found, found['project_id'])
     store.locate_points(con, osm_points)
     result = store.load(con, today, official)
     changed = store.changes(before, result, province)
