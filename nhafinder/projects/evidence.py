@@ -80,6 +80,10 @@ def fold(text: str) -> str:
 _COMPLETION = re.compile(
     r"hoan thanh|khai thac|thong xe|thong tuyen|van hanh|dua vao (su dung|hoat dong|van hanh|khai thac)|"
     r"ve dich|can dich|di vao hoat dong|hoan tat")
+# Xong một hạng mục thì chưa phải mốc của dự án.
+_PARTIAL = re.compile(
+    r"^ (xong |toan bo )?(ket cau|lap dat|giai phong|thu tuc|khao sat|thiet ke|ho so|cong tac|boi thuong|di doi|ban giao mat bang|"
+    r"phe duyet|dau thau|lua chon)")
 _START = re.compile(r"khoi cong|bat dau|khoi dong|phe duyet|trinh|giai phong mat bang|ban giao mat bang|lap ho so")
 _QUARTER = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "1": 1, "2": 2, "3": 3, "4": 4}
 
@@ -134,6 +138,8 @@ def check_milestone(value, quote, page: str) -> tuple[date | None, str | None]:
         return None, "cụm mốc không có năm"
     before, after = fold(q[:at]), fold(q[at + len(v):])
     done = [m.end() for m in _COMPLETION.finditer(before)]
+    if done and _PARTIAL.match(before[max(done):]):
+        return None, "mốc trong câu là mốc xong một hạng mục"
     started = [m.end() for m in _START.finditer(before)]
     inside = fold(v)
     if _COMPLETION.search(inside):
@@ -145,9 +151,11 @@ def check_milestone(value, quote, page: str) -> tuple[date | None, str | None]:
     return day, None
 
 
-_BUILDING = re.compile(r"thi cong|khoi cong|xay dung|xay lap|tien do|hop long|giai ngan")
+_BUILDING = re.compile(r"thi cong|khoi cong|xay dung|xay lap|hop long")
+_BUILDING_NOW = re.compile(
+    r"dang( \w+){0,4} (thi cong|xay dung|xay lap)|da( duoc)? khoi cong|khoi cong (ngay|tu|vao thang)|thi cong dat|hop long")
 _NOT_YET_BUILDING = re.compile(
-    r"(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muon|kien nghi|chua)( \w+){0,3} (khoi cong|thi cong|xay dung)")
+    r"(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muon|kien nghi|chua)( \w+){0,12} (khoi cong|thi cong|xay dung)")
 _RUNNING = re.compile(r"khai thac|thong xe|van hanh|dua vao su dung|hoat dong|thong tuyen")
 _NOT_YET_RUNNING = re.compile(
     r"(se|du kien|chuan bi|phan dau|de xuat|ke hoach|dat muc tieu|muc tieu|de|kip|chua|truoc khi)( \w+){0,6} "
@@ -159,7 +167,8 @@ def check_status(value, quote, page: str) -> str | None:
     if value not in STATUSES or not quote_in_page(quote, page):
         return None
     f = fold(normalize_text(quote))
-    if value == "construction" and (not _BUILDING.search(f) or _NOT_YET_BUILDING.search(f)):
+    if value == "construction" and not _BUILDING_NOW.search(f) and \
+            (not _BUILDING.search(f) or _NOT_YET_BUILDING.search(f)):
         return None
     if value == "operating" and (not _RUNNING.search(f) or _NOT_YET_RUNNING.search(f)):
         return None
