@@ -71,3 +71,21 @@ def test_empty_page_before_total_is_not_a_complete_scan():
     c = ChototClient(sess, Throttle(clock=clk.now, sleep=clk.sleep))
     assert [len(p) for p in c.pages({})] == [50]
     assert c.last_complete is False
+
+
+def test_a_query_with_no_listings_is_empty_without_being_an_error_or_a_full_scan():
+    """Lỗi đã gặp: tin thuê chung cư ở Cà Mau trả {"ads": []} và làm hỏng cả lượt cập nhật."""
+    clk = FakeClock()
+    c = ChototClient(FakeSession([{"ads": []}]), Throttle(clock=clk.now, sleep=clk.sleep))
+    assert list(c.pages({"cg": 1010, "st": "u", "region_v2": 5025})) == []
+    assert c.last_error is None
+    assert c.last_complete is False
+
+
+def test_the_same_answer_after_a_page_of_listings_is_still_an_error():
+    """Nguồn ý định: phần 2 TIND-19 — quét lỗi không được thành lịch sử."""
+    clk = FakeClock()
+    ads = [{"list_id": i} for i in range(50)]
+    c = ChototClient(FakeSession([{"ads": ads, "total": 120}, {"ads": []}]), Throttle(clock=clk.now, sleep=clk.sleep))
+    assert [len(p) for p in c.pages({})] == [50]
+    assert c.last_error == "Nguồn trả phản hồi thiếu dữ liệu kết quả."

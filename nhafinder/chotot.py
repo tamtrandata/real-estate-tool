@@ -58,6 +58,10 @@ class ChototClient:
         self.last_error = None
         while True:
             data = self.get({**params, "limit": PAGE, "o": offset})
+            # Truy vấn không có tin nào được trả đúng {"ads": []}, không kèm `total`. Đó không
+            # phải lỗi, nhưng thiếu `total` nên cũng không chứng minh đã đọc hết.
+            if offset == 0 and data == {"ads": []}:
+                return
             if not isinstance(data, dict) or "ads" not in data or "total" not in data:
                 self.last_error = "Nguồn trả phản hồi thiếu dữ liệu kết quả."
                 return
