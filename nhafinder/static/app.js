@@ -72,7 +72,6 @@ function render() {
     'Phạm vi giá đã được quét; dữ liệu vẫn có thể thiếu tin hoặc không còn mới.' :
     'Khoảng giá này chưa được quét đầy đủ; danh sách có thể thiếu.';
   $('summary').textContent = `${items.length} tin · ${groups.size} nhóm khu · Cập nhật: ${data.updated ? new Date(data.updated).toLocaleString('vi-VN') : 'Chưa rõ'}`;
-  $('area-count').textContent = `(${groups.size})`;
   const areaBody = $('areas'); areaBody.replaceChildren();
   for (const [k, list] of [...groups].sort((a,b) => b[1].length-a[1].length)) {
     const a = list[0], tr = document.createElement('tr');
@@ -80,6 +79,7 @@ function render() {
     cell(tr, button(`${a.ward}, ${a.province}`, () => { selectedArea = selectedArea === k ? null : k; selectedListing = null; render(); }, selectedArea === k, `area:${k}`));
     cell(tr,a.type_label); cell(tr,a.bucket); cell(tr,String(list.length)); areaBody.append(tr);
   }
+  $('area-count').textContent = `(${areaBody.children.length})`;
   const shown = selectedArea ? items.filter(a => key(a) === selectedArea) :
     selectedWard ? items.filter(a => JSON.stringify([a.province, a.ward]) === selectedWard) : items;
   $('listing-count').textContent = `(${shown.length})`; const listBody = $('listings'); listBody.replaceChildren();

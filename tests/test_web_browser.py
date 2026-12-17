@@ -56,6 +56,10 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
             assert page.locator('#band').inner_text() == '800.000.000 đ – 1.200.000.000 đ'
             page.locator('#map-error:not([hidden])').wait_for()
             assert page.locator('#areas button').count() == 101
+            # TIND-19: luồng một màn hình, kể cả khi thông báo lỗi ô bản đồ đang chiếm chỗ.
+            for row in (page.locator('#areas tr').nth(1), page.locator('#listings tr').nth(1), page.locator('#detail')):
+                box = row.bounding_box()
+                assert box['y'] + box['height'] <= 900
             page.locator('#areas button').first.click()
             assert page.locator('#listing-count').inner_text() == '(43)'
             page.locator('#listings button').first.click()
@@ -67,6 +71,10 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
             page.locator('#map').click(position=point)
             assert page.locator('#listing-count').inner_text() != '(273)'
             assert 'Giá rao' in page.locator('#detail').inner_text()
+            # TIND-19: khu và tin đồng bộ, nên tiêu đề đếm đúng các dòng khu của xã/phường đã chọn.
+            ward_rows = page.locator('#areas tr').count()
+            assert 0 < ward_rows < 101
+            assert page.locator('#area-count').inner_text() == f'({ward_rows})'
             page.locator('#clear').click()
             page.locator('#theme').select_option('toi')
             assert page.locator('#map').evaluate("el => el.classList.contains('map-dark')")
