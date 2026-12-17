@@ -18,7 +18,17 @@ Nhập ngân sách và biên độ (mặc định ±20%), chọn loại hình, t
 
 Nền bản đồ đường xá dùng ô chuẩn OpenStreetMap và ghi nguồn trên bản đồ. Nền này không có ảnh vệ tinh; chế độ Sáng/Tối thay đổi màu lớp nền và được giữ khi tải lại. Trình duyệt gửi vùng bản đồ đang xem và địa chỉ IP tới máy chủ ô OpenStreetMap; tin rao không được gửi trong yêu cầu đó. Nếu ảnh nền không tải, danh sách và điểm tin vẫn dùng được. Ứng dụng chỉ tải ô trong vùng đang xem và dùng bộ nhớ đệm mặc định của trình duyệt.
 
-Trang hiển thị giá rao, số tin, thời điểm cập nhật và cảnh báo khi khoảng giá chưa được quét đầy đủ. Giá rao không chứng minh giao dịch, khả năng tăng giá hay thanh khoản. Chưa đủ bằng chứng thì trang không đưa điểm hoặc kết luận đầu tư. Thông tin giấy tờ là thông tin người đăng khai, cần kiểm tra độc lập.
+Trang hiển thị giá rao, số tin, thời điểm cập nhật và cảnh báo khi khoảng giá chưa được quét đầy đủ. Giá rao không chứng minh giao dịch, khả năng tăng giá hay thanh khoản. Thông tin giấy tờ là thông tin người đăng khai, cần kiểm tra độc lập.
+
+## Vì sao xem khu này?
+
+Chọn một khu hoặc một tin để mở hồ sơ của nhóm xã/phường × loại hình × nhóm diện tích đó, ở mốc 2 hoặc 5 năm tính từ hôm nay. Không có điểm số và không có % lợi nhuận dự báo. Mỗi vế hoặc có số liệu kèm cỡ mẫu, hoặc ghi **Chưa đủ dữ liệu** kèm lý do:
+
+- **Tăng giá**: trung vị giá rao/m² của hai kỳ 90 ngày, so với các xã/phường khác cùng tỉnh, cùng loại và nhóm diện tích. Cần từ 20 tin phân biệt mỗi kỳ ở cả khu và nhóm đối chứng. Chỉ gọi là «Có cơ sở để khảo sát» khi giá rao tăng hơn đối chứng từ 3 điểm % **và** có điểm tiếp cận hạ tầng có nguồn chính thức trong mốc đã chọn.
+- **Bán lại**: tỷ lệ tin giảm giá rao và tỷ lệ tin không còn thấy. Cần từ 3 đợt quét đầy đủ cùng loại và khoảng giá, trải từ 8 tuần, và 20 tin theo dõi. Tin không còn thấy không phải là giao dịch.
+- **Hạ tầng**: hiện chỉ có hồ sơ Metro số 2 TP.HCM (`data/infra_official.json`), tính ga gần nhất trong 1 km đường chim bay, kèm kịch bản trễ 2 năm. Khi trạng thái hay mốc của dự án đổi, sửa tệp này cùng nguồn và ngày kiểm.
+
+Lịch sử chỉ bắt đầu từ các lượt **Cập nhật tin rao** chạy bằng bản này, mỗi lượt lưu một đợt quét. Để có kết luận bán lại cần cập nhật cùng một khoảng giá ít nhất 3 lần trong hơn 8 tuần; để có xu hướng giá cần đợt quét ở cả hai kỳ 90 ngày. Đợt quét gần nhất cũ hơn 45 ngày thì trang từ chối kết luận. Mã xã/phường lấy từ `data/wards_nso.csv` (Cục Thống kê, chụp ngày 17/12/2026).
 
 ## Cập nhật theo yêu cầu
 

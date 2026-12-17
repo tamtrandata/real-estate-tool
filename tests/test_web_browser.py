@@ -25,8 +25,11 @@ def local_site(tmp_path):
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
     env = {**os.environ, 'NHAFINDER_DB': str(path)}
-    server = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'nhafinder.web:app',
-                               '--host', '127.0.0.1', '--port', str(port)],
+    # Ngày xem cố định: mốc 2 và 5 năm của Metro 2 được tính từ ngày này.
+    serve = ("from datetime import date; import sys, uvicorn; from nhafinder import web; "
+             "web.today = lambda: date(2026, 12, 17); "
+             "uvicorn.run(web.app, host='127.0.0.1', port=int(sys.argv[1]))")
+    server = subprocess.Popen([sys.executable, '-c', serve, str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, text=True)
     try:
         deadline, output = time.monotonic() + 20, b''
@@ -104,5 +107,33 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
             page.keyboard.press('Enter')
             assert page.locator('#listing-count').inner_text() == '(43)'
             context.close()
+        finally:
+            browser.close()
+
+
+def test_selected_area_explains_itself_at_two_and_five_years(local_site):
+    """TIND-19 phần 2: chọn một nơi thì biết vì sao; thiếu lịch sử thì từ chối kết luận."""
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get('NHAFINDER_TEST_BROWSER'), headless=True)
+        try:
+            page = browser.new_page(viewport={'width': 1440, 'height': 900})
+            page.route('**/tile.openstreetmap.org/**', lambda route: route.abort())
+            page.goto(local_site, wait_until='domcontentloaded')
+            page.locator('#areas button', has_text='Phường Hòa Hưng').click()
+            why = page.locator('#detail .why')
+            why.locator('.answer').wait_for()
+            assert why.locator('.answer strong').inner_text() == 'Chưa đủ dữ liệu'
+            assert 'Mới có 0/3 đợt quét đầy đủ cùng loại và khoảng giá.' in why.inner_text()
+            assert 'ga Hòa Hưng (ST04), cách khoảng 0,5 km' in why.inner_text()
+            assert 'Đúng tiến độ: tính là có tiếp cận. Mốc 31/12/2030 nằm trong 5 năm tới' in why.inner_text()
+            assert 'Nếu trễ 2 năm: không tính. Mốc 31/12/2032 nằm ngoài 5 năm tới' in why.inner_text()
+            assert why.get_by_role('link').get_attribute('href').startswith('https://tphcm.chinhphu.vn/')
+            why.get_by_role('button', name='2 năm').focus()
+            page.keyboard.press('Enter')
+            assert 'Đúng tiến độ: chưa tính. Mốc 31/12/2030 nằm ngoài 2 năm tới' in why.inner_text()
+            assert why.get_by_role('button', name='2 năm').get_attribute('aria-pressed') == 'true'
+            assert 'Mới có 0/3 đợt quét đầy đủ cùng loại và khoảng giá.' in why.inner_text()
+            page.locator('#clear').click()
+            assert page.locator('#detail .why').count() == 0
         finally:
             browser.close()

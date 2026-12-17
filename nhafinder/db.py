@@ -27,6 +27,14 @@ CREATE TABLE IF NOT EXISTS population (lat DOUBLE, lon DOUBLE, pop DOUBLE);
 CREATE TABLE IF NOT EXISTS update_log (run_at TIMESTAMP, note VARCHAR, band_lo BIGINT, band_hi BIGINT);
 ALTER TABLE update_log ADD COLUMN IF NOT EXISTS band_lo BIGINT;
 ALTER TABLE update_log ADD COLUMN IF NOT EXISTS band_hi BIGINT;
+CREATE TABLE IF NOT EXISTS scans (
+    scan_id BIGINT PRIMARY KEY, scan_date DATE, ptype VARCHAR,
+    band_lo BIGINT, band_hi BIGINT, complete BOOLEAN
+);
+CREATE TABLE IF NOT EXISTS scan_listings (
+    scan_id BIGINT, listing_id BIGINT, price BIGINT, size DOUBLE,
+    lat DOUBLE, lon DOUBLE, province VARCHAR, ward VARCHAR, orig_list_time TIMESTAMP
+);
 """
 
 LISTING_COLUMNS = [
@@ -64,6 +72,24 @@ def upsert_listings(con, rows: list[dict], today: date) -> None:
                ON CONFLICT (source, listing_id, snap_date) DO UPDATE SET price=excluded.price""",
             [r["source"], r["listing_id"], today, r["price"]],
         )
+
+
+def record_scan(con, today: date, ptype: str, price_lo: int, price_hi: int, complete: bool,
+                seen: list[dict]) -> None:
+    """Lưu một đợt quét tin bán cùng mọi mã tin nguồn đã trả về.
+
+    `seen` gồm cả tin thiếu trường hoặc có giá ngoài khoảng: bỏ chúng thì lượt sau sẽ đọc
+    nhầm một tin vẫn còn rao thành tin không còn thấy.
+    """
+    scan_id = con.execute("SELECT coalesce(max(scan_id), 0) + 1 FROM scans").fetchone()[0]
+    con.execute("INSERT INTO scans VALUES (?, ?, ?, ?, ?, ?)",
+                [scan_id, today, ptype, price_lo, price_hi, complete])
+    rows = {r["listing_id"]: r for r in seen}
+    if rows:
+        con.executemany(
+            "INSERT INTO scan_listings VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [[scan_id, i, r.get("price"), r.get("size"), r.get("lat"), r.get("lon"),
+              r.get("province"), r.get("ward"), r.get("orig_list_time")] for i, r in rows.items()])
 
 
 def mark_gone(con, source: str, ptype: str, price_lo: int, price_hi: int, today: date) -> int:

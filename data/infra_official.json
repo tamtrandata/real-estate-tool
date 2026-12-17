@@ -1,0 +1,99 @@
+{
+ "projects": [
+  {
+   "id": "hcm-metro-2-ben-thanh-tham-luong",
+   "name": "Metro số 2 TP.HCM (Bến Thành – Tham Lương)",
+   "status": "construction",
+   "status_note": "Khởi công 15/1/2026; một số nhà ga đang thi công, chưa vận hành.",
+   "milestone": "2030-12-31",
+   "milestone_note": "Kế hoạch đưa vào khai thác cuối năm 2030.",
+   "source": {
+    "publisher": "Báo Điện tử Chính phủ (tphcm.chinhphu.vn), dẫn Ban Quản lý Đường sắt đô thị TP.HCM",
+    "title": "Chuẩn bị khởi công thêm 3 tuyến metro dài gần 91 km",
+    "url": "https://tphcm.chinhphu.vn/chuan-bi-khoi-cong-them-3-tuyen-metro-dai-gan-91-km-101261002170840728.htm",
+    "published": "2026-10-03"
+   },
+   "checked": "2026-12-17",
+   "coordinates_note": "Vị trí ga lấy từ OpenStreetMap ngày 17/12/2026 (ODbL), là vị trí ước lượng của công trình, chưa phải cửa lên xuống.",
+   "access_points": [
+    {
+     "id": "ST01",
+     "name": "Bến Thành",
+     "lat": 10.770931,
+     "lon": 106.697822,
+     "osm": "https://www.openstreetmap.org/way/1162981728"
+    },
+    {
+     "id": "ST02",
+     "name": "Tao Đàn",
+     "lat": 10.7731,
+     "lon": 106.69039,
+     "osm": "https://www.openstreetmap.org/way/1577737625"
+    },
+    {
+     "id": "ST03",
+     "name": "Dân Chủ",
+     "lat": 10.777795,
+     "lon": 106.681679,
+     "osm": "https://www.openstreetmap.org/way/1577737624"
+    },
+    {
+     "id": "ST04",
+     "name": "Hòa Hưng",
+     "lat": 10.782073,
+     "lon": 106.67367,
+     "osm": "https://www.openstreetmap.org/way/1577737623"
+    },
+    {
+     "id": "ST05",
+     "name": "Lê Thị Riêng",
+     "lat": 10.7863,
+     "lon": 106.665557,
+     "osm": "https://www.openstreetmap.org/way/1577737622"
+    },
+    {
+     "id": "ST06",
+     "name": "Phạm Văn Hai",
+     "lat": 10.789521,
+     "lon": 106.659705,
+     "osm": "https://www.openstreetmap.org/way/1577910295"
+    },
+    {
+     "id": "ST07",
+     "name": "Bảy Hiền",
+     "lat": 10.793837,
+     "lon": 106.653356,
+     "osm": "https://www.openstreetmap.org/way/1577910296"
+    },
+    {
+     "id": "ST08",
+     "name": "Nguyễn Hồng Đào",
+     "lat": 10.798447,
+     "lon": 106.643132,
+     "osm": "https://www.openstreetmap.org/way/1577910297"
+    },
+    {
+     "id": "ST09",
+     "name": "Bà Quẹo",
+     "lat": 10.806124,
+     "lon": 106.635028,
+     "osm": "https://www.openstreetmap.org/way/1577910299"
+    },
+    {
+     "id": "ST10",
+     "name": "Phạm Văn Bạch",
+     "lat": 10.812407,
+     "lon": 106.633164,
+     "osm": "https://www.openstreetmap.org/way/1577910298"
+    },
+    {
+     "id": "ST11",
+     "name": "Tân Bình",
+     "lat": 10.821951,
+     "lon": 106.630211,
+     "osm": "https://www.openstreetmap.org/node/2893698500"
+    }
+   ]
+  }
+ ]
+}

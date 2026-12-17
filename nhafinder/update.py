@@ -33,11 +33,15 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
     complete_sales = True
 
     for cg in SALE_CATEGORIES:
-        rows = []
+        rows, seen = [], []
         log(f"Đọc tin bán {TYPE_LABEL[CATEGORY_TYPE[cg]]} giá {lo:,}–{hi:,} ...")
         for ads in client.pages({"cg": cg, "st": "s", "price": f"{lo}-{hi}"}):
             for raw in ads:
                 row = normalize_chotot(raw, "sale")
+                if row:
+                    seen.append(row)
+                elif raw.get("list_id"):
+                    seen.append({"listing_id": int(raw["list_id"]), "price": raw.get("price")})
                 if row and lo <= row["price"] <= hi:
                     rows.append(row)
                     if raw.get("region_v2"):
@@ -46,6 +50,8 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
         if getattr(client, 'last_error', None):
             raise RuntimeError(client.last_error)
         db.upsert_listings(con, rows, today)
+        # Lượt không trả tin nào không chứng minh đã đọc hết, giống quy tắc đánh dấu tin không thấy.
+        db.record_scan(con, today, CATEGORY_TYPE[cg], lo, hi, bool(client.last_complete and rows), seen)
         if client.last_complete and rows:
             gone = db.mark_gone(con, "chotot", CATEGORY_TYPE[cg], lo, hi, today)
             log(f"  {len(rows)} tin; {gone} tin không thấy trong lượt quét")

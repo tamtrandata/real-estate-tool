@@ -3,15 +3,16 @@ from __future__ import annotations
 
 import math
 import threading
+from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field
 
-from . import db
+from . import db, profile
 from .config import DB_PATH, TYPE_LABEL
 from .normalize import LEGAL_LABEL, PROVINCES_34
 from .publication import writer
@@ -71,6 +72,21 @@ def listings():
                       'legal': LEGAL_LABEL.get(legal, 'Chưa rõ'), 'url': url,
                       'seen': last_seen.isoformat() if last_seen else None, 'previously_missing': active is False})
     return {'listings': items, 'bands': bands, 'updated': updated.isoformat() if updated else None}
+
+
+def today() -> date:
+    return date.today()
+
+
+@app.get('/api/profiles')
+def profiles(lo: int = Query(ge=0), hi: int = Query(ge=0)):
+    if not DB_PATH.exists():
+        return {'profiles': {}}
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        return {'profiles': profile.build(con, lo, hi, today())}
+    finally:
+        con.close()
 
 
 class UpdateRequest(BaseModel):

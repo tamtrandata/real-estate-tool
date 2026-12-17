@@ -5,6 +5,7 @@ const money = n => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
 const key = a => JSON.stringify([a.province, a.ward, a.ptype, a.bucket]);
 let data = {listings: [], bands: [], updated: null}, selectedWard = null, selectedArea = null, selectedListing = null;
 let map, markers, originMarker, generation = 0;
+let profiles = {}, profileBand = null, profileError = false, horizon = '5';
 function distance(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180, dlat = (lat2-lat1)*rad, dlon = (lon2-lon1)*rad;
   const a = Math.sin(dlat/2)**2 + Math.cos(lat1*rad)*Math.cos(lat2*rad)*Math.sin(dlon/2)**2;
@@ -31,6 +32,103 @@ function button(text, action, selected, focusKey) {
   return b;
 }
 function cell(row, value) { const td = document.createElement('td'); if (value instanceof Node) td.append(value); else td.textContent = value; row.append(td); }
+async function loadProfiles(lo, hi) {
+  const band = `lo=${lo}&hi=${hi}`;
+  if (band === profileBand) return;
+  profileBand = band; profiles = {}; profileError = false;
+  try {
+    const response = await fetch('/api/profiles?' + band);
+    if (!response.ok) throw new Error(response.status);
+    const body = await response.json();
+    if (band !== profileBand) return;
+    profiles = body.profiles;
+  } catch {
+    if (band !== profileBand) return;
+    profileError = true;
+  }
+  render();
+}
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function list(lines) { const ul = el('ul'); lines.forEach(line => ul.append(el('li', line))); return ul; }
+function viDate(iso) { const [y, m, d] = iso.split('-').map(Number); return `${d}/${m}/${y}`; }
+function evidenceBlock(title, label, part) {
+  const section = el('section', undefined, 'why-part');
+  section.append(el('h4', `${title}: ${label}`));
+  section.append(list(part.status === 'insufficient' ? part.reasons : part.facts));
+  section.append(el('p', `Độ tin cậy: ${part.confidence}.`, 'muted'));
+  return section;
+}
+function infraBlock(infra) {
+  const section = el('section', undefined, 'why-part');
+  section.append(el('h4', 'Hạ tầng có nguồn chính thức'));
+  if (infra.note) section.append(el('p', infra.note));
+  for (const p of infra.projects) {
+    const h = p.horizons[horizon], km = String(p.km).replace('.', ',');
+    if (!p.within) {
+      section.append(el('p', `${p.name}: ga gần nhất là ${p.station}, cách khoảng ${km} km đường chim bay. Ngoài tầm 1 km nên không tính cho khu này.`));
+      continue;
+    }
+    section.append(el('p', `${p.name}: ga ${p.station} (${p.station_id}), cách khoảng ${km} km đường chim bay.`));
+    section.append(list([
+      `Trạng thái: ${p.status_note} ${p.milestone_note}`,
+      `Đúng tiến độ: ${h.counted ? 'tính là có tiếp cận.' : 'chưa tính.'} ${h.on_time}`,
+      `Nếu trễ 2 năm: ${h.delayed_counted ? 'vẫn tính là có tiếp cận.' : 'không tính.'} ${h.delayed}`,
+    ]));
+    const source = el('p', undefined, 'muted');
+    if (/^https:\/\//.test(p.source.url)) {
+      const link = el('a', p.source.title);
+      link.href = p.source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
+      source.append('Nguồn: ', link, ` · ${p.source.publisher} · đăng ${viDate(p.source.published)} · kiểm ${viDate(p.checked)}. ${p.coordinates_note}`);
+    }
+    section.append(source);
+  }
+  return section;
+}
+function why(box, areaKey) {
+  const section = el('section', undefined, 'why');
+  section.setAttribute('aria-labelledby', 'why-title');
+  const title = el('h3', 'Vì sao xem khu này?'); title.id = 'why-title'; section.append(title);
+  const p = profiles[areaKey];
+  if (!p) {
+    section.append(el('p', profileError ? 'Không đọc được hồ sơ của khu này. Danh sách tin vẫn dùng được.' : 'Đang đọc hồ sơ khu…'));
+    box.append(section); return;
+  }
+  const toggle = el('div', undefined, 'horizon');
+  toggle.setAttribute('role', 'group'); toggle.setAttribute('aria-label', 'Mốc nắm giữ');
+  toggle.append(el('span', 'Mốc'));
+  for (const years of ['2', '5'])
+    toggle.append(button(`${years} năm`, () => { horizon = years; render(); }, horizon === years, `horizon:${years}`));
+  section.append(toggle);
+  const view = p.horizons[horizon];
+  const answer = el('div', undefined, `answer tier-${view.tier}`);
+  answer.append(el('strong', view.tier_label), el('p', view.answer));
+  section.append(answer);
+  section.append(evidenceBlock('Tăng giá', view.growth_label, p.price));
+  const resale = evidenceBlock('Bán lại', p.resale.label, p.resale);
+  resale.append(list(p.resale_unknowns));
+  section.append(resale, infraBlock(p.infra));
+  const support = el('section', undefined, 'why-part');
+  support.append(el('h4', 'Bằng chứng ủng hộ'), view.support.length ? list(view.support) : el('p', 'Chưa có.'));
+  const against = el('section', undefined, 'why-part');
+  against.append(el('h4', 'Có thể làm đổi kết luận'), view.against.length ? list(view.against) : el('p', 'Chưa đủ dữ liệu để nêu.'));
+  const checks = el('section', undefined, 'why-part');
+  checks.append(el('h4', 'Cần kiểm trước khi đi xem hoặc đặt cọc'), list(p.checklist));
+  const method = el('details');
+  method.append(el('summary', 'Mẫu, cách tính và cho thuê'), list([
+    ...p.sample,
+    'Tăng giá cần hai kỳ 90 ngày, mỗi kỳ từ 20 tin phân biệt ở khu và ở nhóm đối chứng.',
+    'Bán lại cần từ 3 đợt quét đầy đủ cùng phạm vi, trải từ 8 tuần, và 20 tin theo dõi.',
+    'Mọi số giá là giá rao. Tin không còn thấy không được tính là giao dịch.',
+    `Cho thuê (chỉ tham khảo, không tính vào kết luận): ${p.rent}`,
+  ]));
+  section.append(support, against, checks, method);
+  box.append(section);
+}
 function detail(items) {
   const box = $('detail'); box.replaceChildren();
   const chosen = items.find(a => a.id === selectedListing);
@@ -51,7 +149,8 @@ function detail(items) {
     const range = areaItems.reduce(([lo, hi], item) => [Math.min(lo, item.price), Math.max(hi, item.price)], [Infinity, 0]);
     add(`${areaItems.length} tin phù hợp; giá rao ${money(range[0])} – ${money(range[1])}. Đây không phải giá chốt.`);
   }
-  add('Chưa đủ dữ liệu để kết luận tiềm năng tăng giá hoặc thanh khoản. Cần kiểm tra pháp lý, quy hoạch và thực địa.');
+  if (chosen || selectedArea) why(box, key(a));
+  else add('Chọn một dòng ở bảng Khu vực để xem vì sao nên hoặc chưa nên xem khu đó.');
 }
 function render() {
   const budget = Number($('budget').value), tol = Number($('tolerance').value)/100;
@@ -61,6 +160,7 @@ function render() {
   $('filter-error').textContent = invalid ? 'Kiểm tra ngân sách, biên độ, bán kính và nhập đủ tọa độ hợp lệ.' : '';
   if (invalid) return;
   $('band').textContent = `${money(Math.round(budget*(1-tol)))} – ${money(Math.round(budget*(1+tol)))}`;
+  loadProfiles(Math.round(budget*(1-tol)), Math.round(budget*(1+tol)));
   const items = visible(), groups = new Map();
   $('empty').hidden = items.length !== 0;
   items.forEach(a => { const k = key(a); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(a); });
@@ -73,11 +173,15 @@ function render() {
     'Khoảng giá này chưa được quét đầy đủ; danh sách có thể thiếu.';
   $('summary').textContent = `${items.length} tin · ${groups.size} nhóm khu · Cập nhật: ${data.updated ? new Date(data.updated).toLocaleString('vi-VN') : 'Chưa rõ'}`;
   const areaBody = $('areas'); areaBody.replaceChildren();
-  for (const [k, list] of [...groups].sort((a,b) => b[1].length-a[1].length)) {
-    const a = list[0], tr = document.createElement('tr');
+  const rank = k => profiles[k] ? profiles[k].horizons[horizon].tier_order : Infinity;
+  const ordered = [...groups].sort((a,b) => (rank(a[0]) - rank(b[0]) || 0) || b[1].length-a[1].length);
+  for (const [k, members] of ordered) {
+    const a = members[0], tr = document.createElement('tr');
     if (selectedWard && JSON.stringify([a.province, a.ward]) !== selectedWard) continue;
-    cell(tr, button(`${a.ward}, ${a.province}`, () => { selectedArea = selectedArea === k ? null : k; selectedListing = null; render(); }, selectedArea === k, `area:${k}`));
-    cell(tr,a.type_label); cell(tr,a.bucket); cell(tr,String(list.length)); areaBody.append(tr);
+    const b = button(`${a.ward}, ${a.province}`, () => { selectedArea = selectedArea === k ? null : k; selectedListing = null; render(); }, selectedArea === k, `area:${k}`);
+    if (profiles[k]) { const view = profiles[k].horizons[horizon]; b.append(el('small', view.tier_label, `tier tier-${view.tier}`)); }
+    cell(tr, b);
+    cell(tr,a.type_label); cell(tr,a.bucket); cell(tr,String(members.length)); areaBody.append(tr);
   }
   $('area-count').textContent = `(${areaBody.children.length})`;
   const shown = selectedArea ? items.filter(a => key(a) === selectedArea) :
@@ -113,7 +217,7 @@ async function poll() {
     const response = await fetch('/api/update'), s = await response.json();
     $('update').disabled = s.running;
     $('progress').textContent = [...s.messages, s.error ? `Cập nhật lỗi: ${s.error}. Dữ liệu trước vẫn được giữ.` : ''].filter(Boolean).join('\n');
-    if (s.generation !== generation) { generation = s.generation; await load(); }
+    if (s.generation !== generation) { generation = s.generation; profileBand = null; await load(); }
     if (s.running) setTimeout(poll, 1000);
   } catch { $('progress').textContent = 'Không đọc được tiến độ cập nhật.'; }
 }

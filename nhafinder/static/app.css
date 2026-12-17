@@ -3,3 +3,10 @@
 .map-dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.8) contrast(.9)}
 /* Ở màn rộng, phần trên phải đủ thấp để vài dòng đầu của hai bảng và ô chi tiết nằm trong màn đầu 1440×900. */
 @media(min-width:801px){header{padding:8px 24px}header>div{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}header p{margin:0}main{padding:8px 24px}.filters{padding:8px 12px}.filters select[multiple]{height:54px}.summary{margin:6px 0}.notice{margin:6px 0;padding:5px 12px}.map-section{padding:8px 12px!important}.map-toolbar{margin-bottom:6px}.map-toolbar label{flex-direction:row;align-items:center;gap:8px}.map-section p{margin:4px 0 0}#map{height:300px}.results{margin-top:8px}.results>section{padding:8px 12px!important}.results p{margin:4px 0}}
+
+.tier{display:block;width:fit-content;margin-top:3px;padding:1px 6px;border-radius:999px;font-size:.7rem}
+.tier-insufficient{background:#eef1f5;color:#52657a}.tier-no_edge{background:#eef1f5;color:#17243b}.tier-weak_resale,.tier-weak_growth{background:#fff4cf;color:#6b5200}.tier-both{background:#ddf3e4;color:#17572e}
+@media(min-width:801px){#detail{max-height:420px;overflow-y:auto;overscroll-behavior:contain}}
+.why{border-top:1px solid #e3eaf1;margin-top:10px;padding-top:8px}.why h3{font-size:.95rem;margin:0 0 6px}.why h4{font-size:.85rem;margin:12px 0 4px}.why ul{margin:0;padding-left:18px}.why li{margin:3px 0}#detail .why p{margin:4px 0}#detail .why p.muted{color:#52657a;font-size:.78rem}.why summary{cursor:pointer;margin:12px 0 4px;font-weight:600;font-size:.85rem}
+.horizon{display:flex;align-items:center;gap:6px}.horizon span{font-size:.82rem;font-weight:600}.horizon button{min-height:32px;padding:4px 12px}
+.answer{border-radius:8px;padding:8px 10px;margin-top:8px}.answer strong{display:block}
