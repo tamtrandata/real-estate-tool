@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tìm nhà đất theo ngân sách</title>
+  <link rel="stylesheet" href="/static/vendor/leaflet.css"><link rel="stylesheet" href="/static/app.css">
+  <script defer src="/static/vendor/leaflet.js"></script><script defer src="/static/app.js"></script>
+</head>
+<body>
+<header><div><h1>Tìm nhà đất theo ngân sách</h1><p>Giá rao để chọn nơi khảo sát, không phải giá giao dịch hay khuyến nghị mua.</p></div></header>
+<main>
+<section class="filters" aria-label="Bộ lọc tìm kiếm">
+  <label>Ngân sách (VND)<input id="budget" type="number" min="100000000" max="100000000000" step="50000000" value="1000000000" required></label>
+  <label>Chênh lệch ±% <input id="tolerance" type="number" min="0" max="40" step="1" value="20" required></label>
+  <fieldset><legend>Loại hình</legend>{% for id, label in types.items() %}<label class="check"><input type="checkbox" name="ptype" value="{{ id }}" checked> {{ label }}</label>{% endfor %}</fieldset>
+  <label>Tỉnh/thành<select id="province"><option value="">Cả nước</option>{% for province in provinces %}<option>{{ province }}</option>{% endfor %}</select></label>
+  <label>Vĩ độ<input id="lat" type="number" step="any" placeholder="10.78"></label><label>Kinh độ<input id="lon" type="number" step="any" placeholder="106.70"></label>
+  <label>Bán kính (km)<input id="radius" type="number" min="1" max="2000" value="50" required></label>
+  <button id="clear-origin" type="button">Bỏ chỗ tôi</button>
+</section>
+<section class="summary"><strong id="band"></strong><span id="summary" role="status"></span><button id="update" type="button">Cập nhật tin rao</button></section>
+<p id="filter-error" class="notice" role="status"></p><p id="coverage" class="notice" role="status"></p><p id="empty" class="notice" role="status" hidden>Không có tin phù hợp. Hãy đổi bộ lọc hoặc bỏ chỗ tôi.</p><div id="progress" role="status" aria-live="polite"></div>
+<section class="map-section" aria-labelledby="map-title">
+  <div class="map-toolbar"><h2 id="map-title">Bản đồ</h2><label>Kiểu nền <select id="kind" {% if not esri_enabled %}disabled{% endif %}><option value="ve_tinh">Vệ tinh</option><option value="duong_xa">Đường xá</option></select></label><label>Nền <select id="theme" {% if not esri_enabled %}disabled{% endif %}><option value="sang">Sáng</option><option value="toi">Tối</option></select></label><button id="clear" type="button">Bỏ chọn</button></div>
+  {% if not esri_enabled %}<p class="notice">Nền Esri chưa bật vì chưa xác minh quyền sử dụng. Điểm tin và danh sách vẫn dùng được.</p>{% endif %}
+  <div id="map" aria-label="Bản đồ tin rao"></div><p id="map-error" class="notice" hidden>Không tải được một số ô bản đồ. Danh sách và điểm tin vẫn dùng được.</p><p>Chọn chấm để xem khu; bấm chỗ trống để đặt chỗ tôi. Bạn cũng có thể dùng danh sách bên dưới.</p>
+</section>
+<div class="results">
+<section><h2>Khu vực <span id="area-count"></span></h2><p>Nhóm theo xã/phường, loại và diện tích.</p><div class="scroll"><table><thead><tr><th>Khu vực</th><th>Loại</th><th>Diện tích</th><th>Số tin</th></tr></thead><tbody id="areas"></tbody></table></div></section>
+<section><h2>Tin rao <span id="listing-count"></span></h2><div class="scroll"><table><thead><tr><th>Giá rao</th><th>Diện tích</th><th>Khu vực</th></tr></thead><tbody id="listings"></tbody></table></div></section>
+<section><h2>Chi tiết</h2><div id="detail">Chọn một khu hoặc một tin để xem thông tin đã lưu.</div></section>
+</div>
+</main>
+<script id="maps-data" type="application/json">{{ maps|tojson }}</script><script id="esri-enabled" type="application/json">{{ esri_enabled|tojson }}</script>
+</body></html>

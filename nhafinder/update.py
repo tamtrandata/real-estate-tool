@@ -28,6 +28,7 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
     lo, hi = budget_band(budget, tolerance)
     regions: dict[int, str] = {}
     region_sales: dict[int, int] = {}
+    complete_sales = True
 
     for cg in SALE_CATEGORIES:
         rows = []
@@ -40,12 +41,14 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
                     if raw.get("region_v2"):
                         regions[raw["region_v2"]] = row["province"]
                         region_sales[raw["region_v2"]] = region_sales.get(raw["region_v2"], 0) + 1
+        if getattr(client, 'last_error', None):
+            raise RuntimeError(client.last_error)
         db.upsert_listings(con, rows, today)
-        if client.last_complete and rows:
-            gone = db.mark_gone(con, "chotot", CATEGORY_TYPE[cg], lo, hi, today)
-            log(f"  {len(rows)} tin; {gone} tin đã gỡ kể từ lần trước")
+        if client.last_complete:
+            log(f"  {len(rows)} tin")
         else:
-            log(f"  {len(rows)} tin (chưa đọc hết, không đánh dấu tin đã gỡ)")
+            complete_sales = False
+            log(f"  {len(rows)} tin (chưa đọc hết, phạm vi có thể thiếu)")
 
     # Vùng nhỏ hơn ngưỡng bị bỏ để giữ số lần đọc hợp lý; ô của chúng lấy tin thuê của tỉnh.
     for region_id, province in sorted(regions.items()):
@@ -55,10 +58,14 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
             rows = []
             for ads in client.pages({"cg": cg, "st": "u", "region_v2": region_id}, max_pages=rent_pages):
                 rows += [r for r in (normalize_chotot(a, "rent") for a in ads) if r]
+            if getattr(client, 'last_error', None):
+                raise RuntimeError(client.last_error)
             db.upsert_listings(con, rows, today)
             log(f"Tin thuê {province} / {TYPE_LABEL[CATEGORY_TYPE[cg]]}: {len(rows)}")
 
-    con.execute("INSERT INTO update_log VALUES (now(), ?, ?, ?)", [f"budget={budget}", lo, hi])
+    con.execute("INSERT INTO update_log VALUES (now(), ?, ?, ?)",
+                [f"budget={budget};complete_sales={int(complete_sales)}", lo if complete_sales else None,
+                 hi if complete_sales else None])
     summary = db.counts_by_province_type(con, today - timedelta(days=RENT_FRESH_DAYS))
     log("Số tin đang rao theo tỉnh, loại, hình thức:")
     for province, ptype, kind, n in summary:

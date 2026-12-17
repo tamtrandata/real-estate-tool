@@ -55,8 +55,12 @@ class ChototClient:
         mọi tin của truy vấn (chưa bị cắt bởi max_pages hoặc giới hạn 10.000 của API)."""
         offset, n = 0, 0
         self.last_complete = False
+        self.last_error = None
         while True:
             data = self.get({**params, "limit": PAGE, "o": offset})
+            if not isinstance(data, dict) or "ads" not in data or "total" not in data:
+                self.last_error = "Nguồn trả phản hồi thiếu dữ liệu kết quả."
+                return
             ads = data.get("ads") or []
             total = int(data.get("total") or 0)
             n += 1
@@ -69,6 +73,10 @@ class ChototClient:
                 self.last_complete = total <= API_RESULT_CAP
                 return
             if not ads:
+                if total > offset - PAGE:
+                    self.last_error = "Nguồn trả trang rỗng trước khi hết kết quả."
+                else:
+                    self.last_complete = True
                 return
             if (max_pages is not None and n >= max_pages) or offset >= API_RESULT_CAP:
                 return

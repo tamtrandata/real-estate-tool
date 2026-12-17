@@ -1,0 +1,120 @@
+"""Local web application for browsing saved asking prices."""
+from __future__ import annotations
+
+import math
+import os
+import threading
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import HTMLResponse
+from fastapi.staticfiles import StaticFiles
+from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
+
+from . import db
+from .config import DB_PATH, TYPE_LABEL
+from .normalize import LEGAL_LABEL, PROVINCES_34
+from .publication import writer
+from .score import SALE_PPM2_RANGE, area_bucket
+from .update import run_update
+from .view import basemap
+
+HERE = Path(__file__).parent
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.mount('/static', StaticFiles(directory=HERE / 'static'), name='static')
+templates = Jinja2Templates(directory=HERE / 'templates')
+status_lock = threading.Lock()
+status = {'running': False, 'messages': [], 'error': None, 'generation': 0}
+
+
+@app.middleware('http')
+async def local_only(request: Request, call_next):
+    host = request.headers.get('host', '').split(':')[0]
+    origin = request.headers.get('origin')
+    if host not in ('localhost', '127.0.0.1') or (origin and origin not in (
+            'http://localhost:8501', 'http://127.0.0.1:8501', f'http://{request.headers.get("host")}')):
+        from fastapi.responses import PlainTextResponse
+        return PlainTextResponse('Chỉ dùng trên máy này', status_code=403)
+    return await call_next(request)
+
+
+@app.get('/', response_class=HTMLResponse)
+def index(request: Request):
+    return templates.TemplateResponse(request=request, name='index.html', context={
+        'provinces': PROVINCES_34, 'types': TYPE_LABEL,
+        'esri_enabled': os.environ.get('NHAFINDER_ESRI_ENABLED') == '1',
+        'maps': {f'{kind}_{theme}': basemap(kind, theme)
+                 for kind in ('ve_tinh', 'duong_xa') for theme in ('sang', 'toi')},
+    })
+
+
+@app.get('/api/listings')
+def listings():
+    if not DB_PATH.exists():
+        return {'listings': [], 'bands': [], 'updated': None}
+    con = db.connect(DB_PATH, read_only=True)
+    try:
+        rows = con.execute('''SELECT listing_id, ptype, price, size, lat, lon, province, ward,
+            legal, url, last_seen, active FROM listings WHERE kind='sale' ''').fetchall()
+        bands = con.execute("SELECT band_lo, band_hi FROM update_log WHERE band_lo IS NOT NULL "
+                            "AND note LIKE '%;complete_sales=1'").fetchall()
+        updated = con.execute('SELECT max(run_at) FROM update_log').fetchone()[0]
+    finally:
+        con.close()
+    items = []
+    for listing_id, ptype, price, size, lat, lon, province, ward, legal, url, last_seen, active in rows:
+        if not all((ptype, price, size, province, ward)) or ptype not in TYPE_LABEL:
+            continue
+        if not SALE_PPM2_RANGE[0] <= price / size <= SALE_PPM2_RANGE[1]:
+            continue
+        items.append({'id': listing_id, 'ptype': ptype, 'type_label': TYPE_LABEL.get(ptype, ptype),
+                      'price': price, 'size': size,
+                      'lat': lat if lat is not None and math.isfinite(lat) and -90 <= lat <= 90 else None,
+                      'lon': lon if lon is not None and math.isfinite(lon) and -180 <= lon <= 180 else None,
+                      'province': province, 'ward': ward, 'bucket': area_bucket(ptype, size),
+                      'legal': LEGAL_LABEL.get(legal, 'Chưa rõ'), 'url': url,
+                      'seen': last_seen.isoformat() if last_seen else None, 'previously_missing': active is False})
+    return {'listings': items, 'bands': bands, 'updated': updated.isoformat() if updated else None}
+
+
+class UpdateRequest(BaseModel):
+    budget: int = Field(ge=100_000_000, le=100_000_000_000)
+    tolerance: float = Field(ge=0, le=0.4)
+
+
+def do_update(budget: int, tolerance: float):
+    def log(message):
+        with status_lock:
+            status['messages'].append(message)
+            status['messages'] = status['messages'][-30:]
+    try:
+        with writer(DB_PATH) as con:
+            run_update(con, budget, tolerance, log=log)
+        with status_lock:
+            status['generation'] += 1
+            status['messages'].append('Cập nhật thành công.')
+    except Exception as exc:
+        with status_lock:
+            status['error'] = str(exc)
+    finally:
+        with status_lock:
+            status['running'] = False
+
+
+@app.post('/api/update')
+def start_update(data: UpdateRequest, request: Request):
+    if request.headers.get('content-type', '').split(';')[0] != 'application/json':
+        raise HTTPException(415, 'Cần yêu cầu JSON')
+    with status_lock:
+        if status['running']:
+            raise HTTPException(409, 'Một lượt cập nhật khác đang chạy.')
+        status.update(running=True, messages=[], error=None)
+    threading.Thread(target=do_update, args=(data.budget, data.tolerance), daemon=True).start()
+    return {'started': True}
+
+
+@app.get('/api/update')
+def update_status():
+    with status_lock:
+        return dict(status)

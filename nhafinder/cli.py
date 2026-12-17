@@ -4,8 +4,7 @@ import argparse
 import subprocess
 import sys
 
-from . import db
-from .config import ROOT
+from .publication import writer
 from .update import run_update
 
 
@@ -18,15 +17,18 @@ def main(argv=None) -> None:
     u.add_argument("--rent-pages", type=int, default=3, help="Số trang tin thuê (50 tin/trang) mỗi vùng và loại")
     g = sub.add_parser("update-geo", help="Nạp OpenStreetMap, dự án hạ tầng, mật độ dân WorldPop")
     g.add_argument("--refresh", action="store_true", help="Tải lại tệp OSM/WorldPop")
-    sub.add_parser("app", help="Mở trang Streamlit")
+    sub.add_parser("app", help="Mở trang web cục bộ")
     args = p.parse_args(argv)
 
     if args.cmd == "update":
-        con = db.connect()
-        run_update(con, args.budget, args.tolerance, args.rent_pages)
+        from .config import DB_PATH
+        with writer(DB_PATH) as con:
+            run_update(con, args.budget, args.tolerance, args.rent_pages)
     elif args.cmd == "update-geo":
+        from .config import DB_PATH
         from .geo import update_geo
-        update_geo(db.connect(), refresh=args.refresh)
+        with writer(DB_PATH) as con:
+            update_geo(con, refresh=args.refresh)
     elif args.cmd == "app":
-        sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(ROOT / "nhafinder" / "app.py"),
-                                "--server.address=localhost"]))
+        sys.exit(subprocess.call([sys.executable, "-m", "uvicorn", "nhafinder.web:app",
+                                  "--host", "127.0.0.1", "--port", "8501"]))
