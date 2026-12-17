@@ -102,6 +102,8 @@ def scenario(project: dict, today: date, years: int, delay_years: int = 0) -> tu
     due = milestone if project["status"] == "operating" else add_years(milestone, delay_years)
     end = add_years(today, years)
     if due <= end:
+        if project["status"] == "operating":
+            return True, f"Đang khai thác, mốc {_d(due)}."
         return True, f"Mốc {_d(due)} nằm trong {years} năm tới (đến {_d(end)})."
     return False, f"Mốc {_d(due)} nằm ngoài {years} năm tới (đến {_d(end)})."
 
@@ -140,7 +142,7 @@ def infrastructure(location: tuple[float, float] | None, projects: list[dict], t
             "milestone_note": p["milestone_note"], "source": p["source"], "checked": p["checked"],
             "coordinates_note": p["coordinates_note"], "station": item["point"]["name"],
             "station_id": item["point"]["id"], "km": round(item["km"], 1), "within": within,
-            "point": POINT_LABEL[item["point"].get("kind", "station")], "auto": p.get("auto", False),
+            "point": POINT_LABEL[item["point"].get("kind", "station")], "auto": p.get("auto", False), "status": p["status"],
             "bad_news": p.get("bad_news", []),
             "horizons": horizons,
         })
@@ -543,7 +545,6 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
         infra = infrastructure(location, projects, today, province)
         infra["others"] = uncounted.get(province, [])
         near = any(p["within"] for p in infra["projects"])
-        near_auto = any(p["within"] and p["auto"] for p in infra["projects"])
         # Khu gần ga phải so với khu không gần ga, nếu không tác động của ga nằm ở cả hai vế.
         excluded = near_wards if near else set()
         scope = scopes[ptype]
@@ -567,8 +568,8 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
             for p in infra["projects"]:
                 h = p["horizons"][str(years)]
                 if h["counted"]:
-                    support.append(f"Cách {p['point']} {p['station']} khoảng {str(p['km']).replace('.', ',')} km; {p['name']} "
-                                   f"dự kiến khai thác trong {years} năm tới nếu đúng tiến độ.")
+                    state = "đang khai thác." if p["status"] == "operating" else f"dự kiến khai thác trong {years} năm tới nếu đúng tiến độ."
+                    support.append(f"Cách {p['point']} {p['station']} khoảng {str(p['km']).replace('.', ',')} km; {p['name']} {state}")
                     if not h["delayed_counted"]:
                         against.append(f"Nếu {p['name']} trễ {DELAY_YEARS} năm thì {p['point']} không còn nằm trong mốc {years} năm.")
                     for news in p["bad_news"][:2]:
@@ -584,8 +585,7 @@ def build(con, lo: int, hi: int, today: date) -> dict[str, dict]:
         if scope:
             sample.append(f"Mẫu: tin bán cả nước giá {_money(scope.lo)}–{_money(scope.hi)}, {len(scope.dates)} đợt quét đầy đủ.")
         sample.append(f"Đối chứng: cùng loại, cùng nhóm diện tích, các xã/phường khác trong {province}"
-                      + ((", trừ các xã/phường cũng gần ga hoặc nút giao đang tính." if near_auto else
-                          ", trừ các xã/phường cũng gần ga Metro 2.") if near else "."))
+                      + (", trừ các xã/phường cũng gần ga hoặc nút giao đang tính." if near else "."))
         sample.append(f"Mã xã/phường {seg['code']} ({WARD_VERSION})." if seg["code"] else
                       f"Chưa có mã xã/phường ({WARD_VERSION}).")
         key = json.dumps([province, ward, ptype, bucket], ensure_ascii=False, separators=(",", ":"))

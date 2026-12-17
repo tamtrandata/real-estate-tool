@@ -97,20 +97,38 @@ class UpdateRequest(BaseModel):
     tolerance: float = Field(ge=0, le=0.4)
 
 
+def _manual_project(project: dict, found: dict | None) -> dict:
+    source = project['source']
+    details = {'history': [], 'delays': 0, 'other': [], 'bad_news': [], 'points': [],
+               'status_evidence': None, 'milestone_evidence': None, 'sources': []}
+    details.update(found or {})
+    manual_source = {'url': source['url'], 'title': source['title'], 'tier': 'A', 'published': source['published']}
+    sources = [manual_source] + [s for s in details['sources'] if s['url'] != source['url']]
+    return {**details, 'id': project['id'], 'name': project['name'], 'kind_label': 'Đường sắt đô thị',
+            'provinces': sorted(set(project['provinces']) | set(details.get('provinces', []))),
+            'status': project['status'], 'status_label': project['status_note'], 'milestone': project['milestone'],
+            'checked': project['checked'], 'counted': True, 'manual': True, 'reasons': [], 'sources': sources}
+
+
 @app.get('/api/projects')
 def projects(province: str):
     if province not in OLD_PROVINCES:
         raise HTTPException(404, 'Không có tỉnh/thành này.')
     now = datetime.now(timezone.utc)
-    out = {'province': province, 'projects': [], 'last_run': None, 'cap_usd': DEFAULT_CAP_USD,
+    official = profile.official_projects()
+    manual = [p for p in official if province in p['provinces']]
+    out = {'province': province, 'projects': [_manual_project(p, None) for p in manual], 'last_run': None, 'cap_usd': DEFAULT_CAP_USD,
            'key_missing': None if deepseek.key_available() else deepseek.missing_key_reason()}
     if not DB_PATH.exists():
         return {**out, 'estimate_usd': estimate_usd(None, province, now)}
     con = db.connect(DB_PATH, read_only=True)
     try:
-        found = project_store.load(con, today(), profile.official_projects())
-        out['projects'] = sorted((p for p in found if province in p['provinces']),
-                                 key=lambda p: (not p['counted'], p['name']))
+        found = project_store.load(con, today(), official)
+        by_id = {p['id']: p for p in found if province in p['provinces']}
+        for p in official:
+            if province in p['provinces'] or p['id'] in by_id:
+                by_id[p['id']] = _manual_project(p, by_id.get(p['id']))
+        out['projects'] = sorted(by_id.values(), key=lambda p: (not p['counted'], p['name']))
         out['last_run'] = project_store.last_run(con, province)
         out['estimate_usd'] = estimate_usd(con, province, now)
     finally:
@@ -157,7 +175,7 @@ def start_update(data: UpdateRequest, request: Request):
 
 class ProjectUpdateRequest(BaseModel):
     province: str
-    cap_usd: float = Field(default=DEFAULT_CAP_USD, gt=0, le=20, allow_inf_nan=False)
+    cap_usd: float = Field(default=DEFAULT_CAP_USD, gt=0, le=DEFAULT_CAP_USD, allow_inf_nan=False)
 
 
 @app.post('/api/projects/update')

@@ -86,11 +86,7 @@ function infraBlock(infra) {
       `Nếu trễ 2 năm: ${h.delayed_counted ? 'vẫn tính là có tiếp cận.' : 'không tính.'} ${h.delayed}`,
     ]));
     const source = el('p', undefined, 'muted');
-    if (/^https:\/\//.test(p.source.url)) {
-      const link = el('a', p.source.title);
-      link.href = p.source.url; link.target = '_blank'; link.rel = 'noopener noreferrer';
-      source.append('Nguồn: ', link, ` · ${p.source.publisher} · ${p.source.published ? `đăng ${viDate(p.source.published)}` : 'trang không ghi ngày đăng'} · kiểm ${viDate(p.checked)}. ${p.coordinates_note}`);
-    }
+    source.append('Nguồn: ', link(p.source.title, p.source.url), ` · ${p.source.publisher} · ${p.source.published ? `đăng ${viDate(p.source.published)}` : 'trang không ghi ngày đăng'} · kiểm ${viDate(p.checked)}. ${p.coordinates_note}`);
     section.append(source);
   }
   const others = infra.others || [];
@@ -227,7 +223,7 @@ function quoteLine(label, c) {
 function projectCard(p) {
   const card = el('article', undefined, 'project');
   const head = el('div', undefined, 'project-head');
-  head.append(el('h3', p.name), el('span', p.counted ? 'Đang tính' : 'Chưa tính', `badge ${p.counted ? 'badge-on' : 'badge-off'}`));
+  head.append(el('h3', p.name), el('span', p.manual ? 'Đang tính (bản kiểm tay)' : p.counted ? 'Đang tính' : 'Chưa tính', `badge ${p.counted ? 'badge-on' : 'badge-off'}`));
   card.append(head);
   const facts = [p.kind_label, p.status_label, p.milestone ? `mốc ${viDate(p.milestone)}` : 'chưa có mốc từ nguồn chính thức', `kiểm ${viDate(p.checked)}`];
   card.append(el('p', facts.join(' · '), 'muted'));
@@ -239,8 +235,8 @@ function projectCard(p) {
   if (p.bad_news.length) card.append(el('p', `Tin xấu: «${p.bad_news[0].quote}»${p.bad_news.length > 1 ? ` và ${p.bad_news.length - 1} câu khác` : ''}`, 'bad'));
   const more = el('details');
   more.append(el('summary', `Nguồn và câu trích (${p.sources.length} trang)`));
-  if (p.status_evidence) more.append(quoteLine('Trạng thái', p.status_evidence));
-  if (p.milestone_evidence) more.append(quoteLine('Mốc', p.milestone_evidence));
+  if (p.status_evidence) more.append(quoteLine(p.manual ? 'Trạng thái tự động (tham khảo)' : 'Trạng thái', p.status_evidence));
+  if (p.milestone_evidence) more.append(quoteLine(p.manual ? 'Mốc tự động (tham khảo)' : 'Mốc', p.milestone_evidence));
   for (const c of p.other) more.append(quoteLine(`Nguồn khác nói «${c.label}»`, c));
   for (const c of p.bad_news) more.append(quoteLine('Tin xấu', c));
   for (const pt of p.points) {
@@ -314,7 +310,7 @@ async function poll() {
   try {
     const response = await fetch('/api/update'), s = await response.json();
     $('update').disabled = running = s.running;
-    renderProjects();
+    $('project-update').disabled = running || !projectProvince || !projectView || !!projectView.key_missing || !!projectView.error;
     $('progress').textContent = [...s.messages, s.error ? `Cập nhật lỗi: ${s.error}. Dữ liệu trước vẫn được giữ.` : ''].filter(Boolean).join('\n');
     if (s.generation !== generation) { generation = s.generation; profileBand = null; await load(); await loadProjects(); }
     if (s.running) setTimeout(poll, 1000);

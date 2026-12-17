@@ -11,7 +11,6 @@ import os
 import shutil
 import subprocess
 import tempfile
-import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -131,10 +130,6 @@ class Client:
     usage: Usage = field(default_factory=Usage)
     retry_wait_s: float = 2.0
 
-    def __post_init__(self):
-        self._lock = threading.Lock()
-        self._reserved = 0.0
-
     def _clean(self, text: str) -> str:
         for secret in {self.settings.search_key, self.settings.llm_key}:
             text = text.replace(secret, "***")
@@ -144,8 +139,7 @@ class Client:
         digest = hashlib.sha256(json.dumps(key, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
         path = self.cache_dir / "deepseek" / kind / f"{digest}.json"
         if path.exists():
-            with self._lock:
-                self.usage.cache_hits += 1
+            self.usage.cache_hits += 1
             return path, json.loads(path.read_text(encoding="utf-8"))
         return path, None
 
@@ -158,16 +152,12 @@ class Client:
         os.replace(name, path)
 
     def _reserve(self, worst: float) -> None:
-        with self._lock:
-            if self.usage.cost_usd + self._reserved + worst > self.cap_usd:
-                raise CapReached(f"Chạm trần {self.cap_usd:.2f} USD (đã chi {self.usage.cost_usd:.3f} USD). "
-                                 "Chưa lưu gì mới; các trang đã trả tiền nằm trong bộ đệm nên chạy lại không trả lần nữa.")
-            self._reserved += worst
+        if self.usage.cost_usd + worst > self.cap_usd:
+            raise CapReached(f"Chạm trần {self.cap_usd:.2f} USD (đã chi {self.usage.cost_usd:.3f} USD). "
+                             "Chưa lưu gì mới; các trang đã trả tiền nằm trong bộ đệm nên chạy lại không trả lần nữa.")
 
-    def _settle(self, worst: float, actual: float) -> None:
-        with self._lock:
-            self._reserved -= worst
-            self.usage.cost_usd += actual
+    def _settle(self, actual: float) -> None:
+        self.usage.cost_usd += actual
 
     def _post(self, url: str, key: str, body: dict, timeout: int, soft: tuple[int, ...] = ()) -> dict | None:
         """JSON trả về, hoặc None với mã lỗi trong `soft`. 408, 429, 5xx và lỗi mạng được thử lại."""
@@ -219,9 +209,8 @@ class Client:
             if results:
                 cost = TOOL_CALL_USD
         finally:
-            self._settle(TOOL_CALL_USD, cost)
-        with self._lock:
-            self.usage.searches += 1
+            self._settle(cost)
+        self.usage.searches += 1
         self._save(path, {"query": query, "results": results})
         return results
 
@@ -243,9 +232,8 @@ class Client:
             if "(401)" in str(exc) or "(402)" in str(exc):
                 raise
         finally:
-            self._settle(TOOL_CALL_USD, cost)
-        with self._lock:
-            self.usage.fetches += 1
+            self._settle(cost)
+        self.usage.fetches += 1
         if content:
             self._save(path, {"url": url, "content": content})
         return content
@@ -276,11 +264,10 @@ class Client:
                 if usage:
                     actual = (prompt - hit_tokens) * miss + hit_tokens * cached + completion * out
             finally:
-                self._settle(worst, actual)
-            with self._lock:
-                self.usage.model_calls += 1
-                self.usage.input_tokens += prompt
-                self.usage.output_tokens += completion
+                self._settle(actual)
+            self.usage.model_calls += 1
+            self.usage.input_tokens += prompt
+            self.usage.output_tokens += completion
             try:
                 result = json.loads(data["choices"][0]["message"]["content"])
             except (ValueError, KeyError, IndexError, TypeError):

@@ -1,7 +1,6 @@
 """Một lượt «Cập nhật dự án» cho một tỉnh: tìm, đọc, trích, kiểm, rồi ghi vào kết nối được đưa."""
 from __future__ import annotations
 
-from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -15,8 +14,6 @@ from .provinces import OLD_PROVINCES, SEARCH_NAME, old_names
 DEFAULT_CAP_USD = 0.50
 MAX_PAGES = 40
 PAGE_CHARS = 16_000
-# Tài khoản số dư thấp có thể chỉ cho phép 5 yêu cầu đồng thời; tuần tự tránh tự chiếm hết hạn mức.
-WORKERS = 1
 
 OFFICIAL_SITES = "site:gov.vn OR site:chinhphu.vn OR site:baochinhphu.vn"
 OFFICIAL_TOPICS = [
@@ -84,8 +81,7 @@ def _published(value) -> date | None:
 def collect_pages(client: deepseek.Client, province: str, after: date | None, log) -> list[dict]:
     asked = queries(province, after)
     log(f"Tìm trang mới: {len(asked)} câu tìm ...")
-    with ThreadPoolExecutor(WORKERS) as pool:
-        answers = list(pool.map(client.search, asked))
+    answers = [client.search(query) for query in asked]
     pages: dict[str, dict] = {}
     for results in answers:
         for r in results:
@@ -124,21 +120,9 @@ def extract_pages(client: deepseek.Client, province: str, pages: list[dict], kno
         return [] if raw is None else checked_fields(raw, text)
 
     out = []
-    pool = ThreadPoolExecutor(WORKERS)
-    futures = {pool.submit(one, page): page for page in pages}
-    pending, done_count = set(futures), 0
-    try:
-        while pending:
-            done, pending = wait(pending, return_when=FIRST_EXCEPTION)
-            for future in done:
-                future.result()
-            done_count += len(done)
-            log(f"Đã đọc {done_count}/{len(pages)} trang, chi {client.usage.cost_usd:.3f} USD.")
-    finally:
-        pool.shutdown(wait=True, cancel_futures=True)
-    # Ghi theo thứ tự trang, không theo thứ tự luồng xong, để cùng dữ liệu cho cùng kết quả.
-    for future, page in futures.items():
-        out.append((page, future.result()))
+    for page in pages:
+        out.append((page, one(page)))
+        log(f"Đã đọc {len(out)}/{len(pages)} trang, chi {client.usage.cost_usd:.3f} USD.")
     return out
 
 
