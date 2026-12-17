@@ -1,5 +1,7 @@
 """TIND-19: web cục bộ giữ dữ liệu công bố và hiển thị tin rao, không chấm dự báo."""
 from datetime import date
+import subprocess
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -68,6 +70,20 @@ def test_writer_rejects_second_update_and_publishes_on_success(saved_db):
         assert con.execute('SELECT count(*) FROM listings').fetchone()[0] == 199
     finally:
         con.close()
+
+
+def test_writer_refuses_unrecovered_wal(saved_db):
+    path, rows = saved_db
+    script = ("import duckdb, os, sys; c=duckdb.connect(sys.argv[1]); "
+              "c.execute('UPDATE listings SET price=price+1 WHERE listing_id=?', [int(sys.argv[2])]); os._exit(0)")
+    subprocess.run([sys.executable, '-c', script, str(path), str(rows[0]['listing_id'])], check=True)
+    wal = path.with_name(path.name + '.wal')
+    assert wal.exists()
+    before = path.read_bytes(), wal.read_bytes()
+    with pytest.raises(RuntimeError, match='WAL'):
+        with writer(path):
+            pass
+    assert (path.read_bytes(), wal.read_bytes()) == before
 
 
 def test_web_rejects_nonlocal_host(saved_db):

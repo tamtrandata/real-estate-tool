@@ -4,4 +4,5 @@ __pycache__/
 .pytest_cache/
 data/*.duckdb
 data/*.duckdb.wal
+data/*.duckdb.lock
 data/cache/

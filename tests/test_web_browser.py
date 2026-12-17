@@ -24,7 +24,7 @@ def local_site(tmp_path):
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         port = sock.getsockname()[1]
-    env = {**os.environ, 'NHAFINDER_DB': str(path), 'NHAFINDER_ESRI_ENABLED': '1'}
+    env = {**os.environ, 'NHAFINDER_DB': str(path)}
     server = subprocess.Popen([sys.executable, '-m', 'uvicorn', 'nhafinder.web:app',
                                '--host', '127.0.0.1', '--port', str(port)],
                               stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env, text=True)
@@ -49,7 +49,7 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
         browser = p.chromium.launch(executable_path=os.environ.get('NHAFINDER_TEST_BROWSER'), headless=True)
         try:
             context = browser.new_context(viewport={'width': 1440, 'height': 900})
-            context.route('**/*arcgisonline.com/**', lambda route: route.abort())
+            context.route('**/tile.openstreetmap.org/**', lambda route: route.abort())
             page = context.new_page()
             page.goto(local_site, wait_until='domcontentloaded')
             page.get_by_text('273 tin', exact=False).first.wait_for()
@@ -63,19 +63,24 @@ def test_search_selection_missing_tiles_and_mobile(local_site):
             page.locator('#clear').click()
             assert page.locator('#listing-count').inner_text() == '(273)'
             page.locator('#map').scroll_into_view_if_needed()
-            page.locator('#map path.leaflet-interactive').first.click(force=True)
+            point = page.evaluate("() => { const a = visible().find(x => x.lat !== null && x.lon !== null); const p = map.latLngToContainerPoint([a.lat,a.lon]); return {x:p.x,y:p.y}; }")
+            page.locator('#map').click(position=point)
             assert page.locator('#listing-count').inner_text() != '(273)'
             assert 'Giá rao' in page.locator('#detail').inner_text()
             page.locator('#clear').click()
-            page.locator('#kind').select_option('duong_xa')
-            page.locator('#theme').select_option('toi')
             page.reload(wait_until='domcontentloaded')
             page.get_by_text('273 tin', exact=False).first.wait_for()
-            assert page.locator('#kind').input_value() == 'duong_xa'
-            assert page.locator('#theme').input_value() == 'toi'
+            assert page.locator('.leaflet-control-attribution').get_by_text('OpenStreetMap contributors').is_visible()
             page.locator('#province').select_option(label='Hà Nội')
             assert page.locator('#empty').is_visible()
-            page.locator('#province').select_option(label='Cả nước')
+            page.locator('#province').select_option(label=['TP Hồ Chí Minh', 'Tây Ninh'])
+            assert page.locator('#listing-count').inner_text() == '(265)'
+            page.locator('#province').select_option([])
+            page.locator('#budget').fill('820000000')
+            page.locator('#budget').dispatch_event('change')
+            assert page.locator('#band').inner_text() == '656.000.000 đ – 984.000.000 đ'
+            page.locator('#budget').fill('1000000000')
+            page.locator('#budget').dispatch_event('change')
             page.locator('#map').click(position={'x': 20, 'y': 200})
             assert page.locator('#lat').input_value() and page.locator('#lon').input_value()
             page.locator('#clear-origin').click()

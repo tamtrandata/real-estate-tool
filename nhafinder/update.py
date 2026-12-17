@@ -21,8 +21,10 @@ def budget_band(budget: int, tolerance: float = BUDGET_TOLERANCE) -> tuple[int, 
 def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages: int = 3, min_region_sales: int = 3,
                client: ChototClient | None = None, today: date | None = None,
                log: Callable[[str], None] = print) -> list[tuple]:
-    """Đọc tin bán trong khoảng giá và tin thuê ở các tỉnh có tin bán, rồi in số tin theo
-    tỉnh và loại. Lỗi giữa chừng không xóa dữ liệu cũ: mọi thứ ghi trước đó vẫn còn."""
+    """Đọc tin bán và tin thuê, rồi in số tin theo tỉnh và loại.
+
+    Khi gọi qua bộ công bố, lượt lỗi không thay đổi dữ liệu đã công bố.
+    """
     client = client or ChototClient()
     today = today or date.today()
     lo, hi = budget_band(budget, tolerance)
@@ -44,8 +46,11 @@ def run_update(con, budget: int, tolerance: float = BUDGET_TOLERANCE, rent_pages
         if getattr(client, 'last_error', None):
             raise RuntimeError(client.last_error)
         db.upsert_listings(con, rows, today)
-        if client.last_complete:
-            log(f"  {len(rows)} tin")
+        if client.last_complete and rows:
+            gone = db.mark_gone(con, "chotot", CATEGORY_TYPE[cg], lo, hi, today)
+            log(f"  {len(rows)} tin; {gone} tin không thấy trong lượt quét")
+        elif client.last_complete:
+            log('  0 tin')
         else:
             complete_sales = False
             log(f"  {len(rows)} tin (chưa đọc hết, phạm vi có thể thiếu)")

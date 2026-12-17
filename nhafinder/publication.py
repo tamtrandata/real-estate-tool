@@ -31,7 +31,12 @@ def writer(path: Path):
         guard = None
         try:
             if path.exists():
+                wal = path.with_name(path.name + '.wal')
+                if wal.exists():
+                    raise RuntimeError('Cơ sở dữ liệu còn WAL; hãy khôi phục và checkpoint trước khi cập nhật.')
                 guard = db.connect(path, read_only=True)
+                if wal.exists():
+                    raise RuntimeError('Cơ sở dữ liệu còn WAL; hãy khôi phục và checkpoint trước khi cập nhật.')
                 shutil.copyfile(path, temporary)
             else:
                 temporary.unlink()

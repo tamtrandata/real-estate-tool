@@ -18,7 +18,6 @@ from .normalize import LEGAL_LABEL, PROVINCES_34
 from .publication import writer
 from .score import SALE_PPM2_RANGE, area_bucket
 from .update import run_update
-from .view import basemap
 
 HERE = Path(__file__).parent
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
@@ -43,9 +42,7 @@ async def local_only(request: Request, call_next):
 def index(request: Request):
     return templates.TemplateResponse(request=request, name='index.html', context={
         'provinces': PROVINCES_34, 'types': TYPE_LABEL,
-        'esri_enabled': os.environ.get('NHAFINDER_ESRI_ENABLED') == '1',
-        'maps': {f'{kind}_{theme}': basemap(kind, theme)
-                 for kind in ('ve_tinh', 'duong_xa') for theme in ('sang', 'toi')},
+        'tile_url': os.environ.get('NHAFINDER_TILE_URL', 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'),
     })
 
 

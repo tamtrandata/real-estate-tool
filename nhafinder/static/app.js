@@ -1,29 +1,10 @@
 'use strict';
 const $ = id => document.getElementById(id);
-const maps = JSON.parse($('maps-data').textContent);
-const esriEnabled = JSON.parse($('esri-enabled').textContent);
+const tileUrl = JSON.parse($('tile-url').textContent);
 const money = n => new Intl.NumberFormat('vi-VN').format(n) + ' đ';
 const key = a => JSON.stringify([a.province, a.ward, a.ptype, a.bucket]);
 let data = {listings: [], bands: [], updated: null}, selectedWard = null, selectedArea = null, selectedListing = null;
-let map, tiles = [], markers, originMarker, generation = 0;
-const params = new URLSearchParams(location.search);
-$('kind').value = ['ve_tinh','duong_xa'].includes(params.get('kieu')) ? params.get('kieu') : 've_tinh';
-$('theme').value = ['sang','toi'].includes(params.get('nen')) ? params.get('nen') : 'sang';
-
-function setStyle() {
-  const kind = $('kind').value, theme = $('theme').value, cfg = maps[`${kind}_${theme}`];
-  $('theme').disabled = !esriEnabled || kind === 've_tinh';
-  const p = new URLSearchParams(location.search); p.set('kieu', kind); p.set('nen', theme);
-  history.replaceState(null, '', '?' + p);
-  tiles.forEach(t => map.removeLayer(t)); tiles = [];
-  $('map-error').hidden = true;
-  if (!esriEnabled) return;
-  for (const url of [cfg.tiles, cfg.labels].filter(Boolean)) {
-    const tile = L.tileLayer(url, {maxNativeZoom: cfg.native_zoom, maxZoom: 19, attribution: url === cfg.tiles ? cfg.attr : ''});
-    tile.on('tileerror', () => { $('map-error').hidden = false; });
-    tile.addTo(map); tiles.push(tile);
-  }
-}
+let map, markers, originMarker, generation = 0;
 function distance(lat1, lon1, lat2, lon2) {
   const rad = Math.PI / 180, dlat = (lat2-lat1)*rad, dlon = (lon2-lon1)*rad;
   const a = Math.sin(dlat/2)**2 + Math.cos(lat1*rad)*Math.cos(lat2*rad)*Math.sin(dlon/2)**2;
@@ -31,10 +12,11 @@ function distance(lat1, lon1, lat2, lon2) {
 }
 function visible() {
   const budget = Number($('budget').value), tol = Number($('tolerance').value)/100;
-  const types = [...document.querySelectorAll('[name=ptype]:checked')].map(e => e.value), province = $('province').value;
+  const types = [...document.querySelectorAll('[name=ptype]:checked')].map(e => e.value);
+  const provinces = [...$('province').selectedOptions].map(option => option.value);
   const lat = $('lat').value, lon = $('lon').value, radius = Number($('radius').value);
   return data.listings.filter(a => a.price >= Math.round(budget*(1-tol)) && a.price <= Math.round(budget*(1+tol)) &&
-    types.includes(a.ptype) && (!province || province === a.province) &&
+    types.includes(a.ptype) && (!provinces.length || provinces.includes(a.province)) &&
     (!(lat && lon) || (a.lat !== null && a.lon !== null && distance(+lat,+lon,a.lat,a.lon) <= radius)));
 }
 function button(text, action, selected, focusKey) {
@@ -136,9 +118,11 @@ async function poll() {
   } catch { $('progress').textContent = 'Không đọc được tiến độ cập nhật.'; }
 }
 function init() {
-  map = L.map('map').setView([16.1,107.8], 5); markers = L.layerGroup().addTo(map); setStyle();
+  map = L.map('map', {preferCanvas: true}).setView([16.1,107.8], 5); markers = L.layerGroup().addTo(map);
+  const tile = L.tileLayer(tileUrl, {maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'});
+  tile.on('tileerror', () => { $('map-error').hidden = false; });
+  tile.addTo(map);
   map.on('click', e => { $('lat').value = e.latlng.lat.toFixed(5); $('lon').value = e.latlng.lng.toFixed(5); selectedWard = selectedArea = selectedListing = null; render(); });
-  $('kind').addEventListener('change',setStyle); $('theme').addEventListener('change',setStyle);
   for (const e of document.querySelectorAll('.filters input,.filters select')) e.addEventListener('change', () => { selectedWard = selectedArea = selectedListing = null; render(); });
   $('clear').onclick = () => { selectedWard = selectedArea = selectedListing = null; render(); };
   $('clear-origin').onclick = () => { $('lat').value = $('lon').value = ''; selectedWard = selectedArea = selectedListing = null; render(); };
